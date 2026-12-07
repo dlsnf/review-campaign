@@ -1,0 +1,206 @@
+<?php
+
+if (isset($_SERVER["SCRIPT_FILENAME"]) && realpath((string) $_SERVER["SCRIPT_FILENAME"]) === realpath(__FILE__)) {
+    http_response_code(404);
+    exit;
+}
+
+class ReviewConfigException extends Exception {
+}
+
+class ReviewUserException extends Exception {
+    public $status;
+
+    public function __construct($message, $status) {
+        parent::__construct($message);
+        $this->status = (int) $status;
+    }
+}
+
+function review_normalize_email($email) {
+    return strtolower(trim((string) $email));
+}
+
+function review_parse_env($text) {
+    $out = array();
+    $lines = preg_split("/\r\n|\n|\r/", (string) $text);
+    if (!is_array($lines)) return $out;
+    foreach ($lines as $line) {
+        $line = trim($line);
+        if ($line === "" || $line[0] === "#") continue;
+        $eq = strpos($line, "=");
+        if ($eq === false) continue;
+        $key = trim(substr($line, 0, $eq));
+        $value = trim(substr($line, $eq + 1));
+        if ($key === "" || !preg_match('/\A[A-Z0-9_]+\z/', $key)) continue;
+        $len = strlen($value);
+        if ($len >= 2) {
+            $quote = $value[0];
+            if (($quote === "\"" || $quote === "'") && $value[$len - 1] === $quote) {
+                $value = substr($value, 1, -1);
+                if ($quote === "\"") {
+                    $value = str_replace(array("\\n", "\\r", "\\t"), array("\n", "\r", "\t"), $value);
+                }
+            }
+        }
+        $out[$key] = $value;
+    }
+    return $out;
+}
+
+function review_valid_decision($value) {
+    return $value === "수락" || $value === "거절" || $value === "";
+}
+
+function review_headers_match($actual, $expected) {
+    if (!is_array($actual) || !is_array($expected)) return false;
+    if (count($actual) < count($expected)) return false;
+    $limit = count($expected);
+    for ($i = 0; $i < $limit; $i++) {
+        if (trim((string) $actual[$i]) !== $expected[$i]) return false;
+    }
+    return true;
+}
+
+function review_sheet_id_ok($id) {
+    return is_string($id) && preg_match('/\A[a-zA-Z0-9_-]{20,}\z/', $id) === 1;
+}
+
+function review_parse_kst_date($raw) {
+    $raw = trim((string) $raw);
+    if ($raw === "") return null;
+    if (!preg_match('/\A(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?\z/', $raw, $match)) return null;
+    $year = (int) $match[1];
+    $month = (int) $match[2];
+    $day = (int) $match[3];
+    if (!checkdate($month, $day, $year)) return null;
+    if (isset($match[4]) && $match[4] !== "") {
+        $hour = (int) $match[4];
+        $minute = (int) $match[5];
+        if ($hour > 23 || $minute > 59) return null;
+    }
+    return sprintf("%04d-%02d-%02d", $year, $month, $day);
+}
+
+function review_day_diff($iso, $today) {
+    $tz = new DateTimeZone("Asia/Seoul");
+    $target = DateTime::createFromFormat("!Y-m-d", (string) $iso, $tz);
+    $base = DateTime::createFromFormat("!Y-m-d", (string) $today, $tz);
+    if (!$target || !$base) return null;
+    return (int) $base->diff($target)->format("%r%a");
+}
+
+function review_dday_label($iso, $today) {
+    if ($iso === null || $iso === "") return "";
+    $diff = review_day_diff($iso, $today);
+    if ($diff === null) return "";
+    if ($diff === 0) return "D-Day";
+    if ($diff > 0) return "D-" . $diff;
+    return "D+" . abs($diff);
+}
+
+function review_is_imminent($iso, $today) {
+    $diff = review_day_diff($iso, $today);
+    return $diff !== null && $diff >= 0 && $diff <= 3;
+}
+
+function review_host_blocked($host) {
+    $host = strtolower(trim((string) $host, "[]"));
+    if ($host === "" || $host === "localhost" || substr($host, -10) === ".localhost") return true;
+    if ($host === "0.0.0.0" || $host === "::1" || $host === "127.0.0.1") return true;
+    if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+    }
+    if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+    }
+    return false;
+}
+
+function review_safe_url($url, $httpsOnly) {
+    $url = trim((string) $url);
+    if ($url === "" || strlen($url) > 2000) return "";
+    if (preg_match('/[\x00-\x20<>\"\'\\\\]/', $url)) return "";
+    $pattern = $httpsOnly ? '/\Ahttps:\/\//i' : '/\Ahttps?:\/\//i';
+    if (!preg_match($pattern, $url)) return "";
+    $parts = parse_url($url);
+    if (!is_array($parts) || empty($parts["scheme"]) || empty($parts["host"])) return "";
+    if (isset($parts["user"]) || isset($parts["pass"])) return "";
+    $scheme = strtolower((string) $parts["scheme"]);
+    if ($httpsOnly && $scheme !== "https") return "";
+    if (!$httpsOnly && $scheme !== "https" && $scheme !== "http") return "";
+    if (review_host_blocked($parts["host"])) return "";
+    return $url;
+}
+
+function review_path_inside($path, $root) {
+    $path = strtolower(str_replace("\\", "/", (string) $path));
+    $root = rtrim(strtolower(str_replace("\\", "/", (string) $root)), "/");
+    if ($path === "" || $root === "") return false;
+    return $path === $root || strpos($path, $root . "/") === 0;
+}
+
+function review_oauth_redirect() {
+    return "https://nuricarrot.com/review/auth/callback.php";
+}
+
+function review_parse_oauth_client($json) {
+    if (!is_array($json) || !isset($json["web"]) || !is_array($json["web"])) {
+        throw new ReviewConfigException("비밀 파일 내용이 올바르지 않습니다.");
+    }
+    $web = $json["web"];
+    $id = isset($web["client_id"]) ? trim((string) $web["client_id"]) : "";
+    $secret = isset($web["client_secret"]) ? (string) $web["client_secret"] : "";
+    $uris = isset($web["redirect_uris"]) && is_array($web["redirect_uris"]) ? $web["redirect_uris"] : array();
+    if (!preg_match('/\.apps\.googleusercontent\.com\z/', $id) || $secret === "" || strlen($secret) > 512) {
+        throw new ReviewConfigException("비밀 파일 내용이 올바르지 않습니다.");
+    }
+    $clean = array();
+    foreach ($uris as $uri) $clean[] = (string) $uri;
+    if ($clean !== array(review_oauth_redirect())) {
+        throw new ReviewConfigException("OAuth 리디렉션 주소는 운영 주소 하나만 등록하세요.");
+    }
+    return array("id" => $id, "secret" => $secret);
+}
+
+function review_parse_service_account($json, $expectEmail) {
+    if (!is_array($json)) {
+        throw new ReviewConfigException("비밀 파일 내용이 올바르지 않습니다.");
+    }
+    $email = isset($json["client_email"]) ? review_normalize_email($json["client_email"]) : "";
+    $key = isset($json["private_key"]) ? trim((string) $json["private_key"]) : "";
+    if (!preg_match('/\A[a-z0-9._-]+@[a-z0-9.-]+\.iam\.gserviceaccount\.com\z/', $email)) {
+        throw new ReviewConfigException("비밀 파일 내용이 올바르지 않습니다.");
+    }
+    if (strpos($key, "-----BEGIN PRIVATE KEY-----") !== 0 || strpos($key, "-----END PRIVATE KEY-----") === false) {
+        throw new ReviewConfigException("비밀 파일 내용이 올바르지 않습니다.");
+    }
+    if (review_normalize_email($expectEmail) !== $email) {
+        throw new ReviewConfigException("서비스 계정 이메일이 설정과 다릅니다.");
+    }
+    return array("email" => $email, "key" => $key);
+}
+
+function review_campaign_headers() {
+    return array("key", "플랫폼", "캐릭터", "제목", "유형", "모집마감", "발표일", "제공내용", "신청조건", "대표사진", "링크", "수집일", "결정");
+}
+
+function review_status_headers() {
+    return array("key", "캐릭터", "신청일시", "상태", "상태확인일", "리뷰마감", "메모");
+}
+
+function review_b64url($raw) {
+    return rtrim(strtr(base64_encode($raw), "+/", "-_"), "=");
+}
+
+function review_characters() {
+    return array("나누리", "강도윤", "이다영", "스텔라", "지니박", "공용");
+}
+
+function review_types() {
+    return array("배송형", "방문형", "기자단", "기타");
+}
+
+function review_statuses() {
+    return array("대기", "승인", "반려", "마감", "실패");
+}

@@ -1,0 +1,302 @@
+<?php
+
+if (isset($_SERVER["SCRIPT_FILENAME"]) && realpath((string) $_SERVER["SCRIPT_FILENAME"]) === realpath(__FILE__)) {
+    http_response_code(404);
+    exit;
+}
+
+require_once __DIR__ . "/auth.php";
+
+function review_cache_file($name) {
+    return review_state_dir() . DIRECTORY_SEPARATOR . $name;
+}
+
+function review_sheets_token($config) {
+    $file = review_cache_file("sa-token.json");
+    $cached = review_read_cache_json($file);
+    if (is_array($cached) && isset($cached["token"], $cached["exp"]) && (int) $cached["exp"] > time() + 60) {
+        return (string) $cached["token"];
+    }
+    if (!function_exists("openssl_sign")) {
+        throw new ReviewConfigException("서버에 openssl이 필요합니다.");
+    }
+    $now = time();
+    $header = review_b64url(json_encode(array("alg" => "RS256", "typ" => "JWT")));
+    $claim = review_b64url(json_encode(array(
+        "iss" => $config["sa"]["email"],
+        "scope" => "https://www.googleapis.com/auth/spreadsheets",
+        "aud" => "https://oauth2.googleapis.com/token",
+        "iat" => $now - 30,
+        "exp" => $now + 3600,
+    )));
+    $input = $header . "." . $claim;
+    $signature = "";
+    $ok = openssl_sign($input, $signature, $config["sa"]["key"], OPENSSL_ALGO_SHA256);
+    if (!$ok) {
+        error_log("review sa sign failed");
+        throw new ReviewConfigException("비밀 파일 내용이 올바르지 않습니다.");
+    }
+    $assertion = $input . "." . review_b64url($signature);
+    $body = http_build_query(array(
+        "grant_type" => "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "assertion" => $assertion,
+    ), "", "&", PHP_QUERY_RFC3986);
+    $result = review_google_json("POST", "https://oauth2.googleapis.com/token", array(
+        "Content-Type: application/x-www-form-urlencoded",
+    ), $body);
+    if (empty($result["access_token"]) || !is_string($result["access_token"])) {
+        throw new ReviewUserException("시트에 연결하지 못했습니다.", 502);
+    }
+    $expires = isset($result["expires_in"]) ? (int) $result["expires_in"] : 3600;
+    review_write_cache_json($file, array(
+        "token" => $result["access_token"],
+        "exp" => time() + max(60, $expires),
+    ));
+    return $result["access_token"];
+}
+
+function review_google_json($method, $url, $headers, $body) {
+    $attempt = 0;
+    while ($attempt < 4) {
+        $attempt++;
+        $result = review_http($method, $url, $headers, $body);
+        $code = (int) $result["code"];
+        if ($code >= 200 && $code < 300) {
+            if ($result["body"] === "") return array();
+            $json = json_decode($result["body"], true);
+            if (!is_array($json)) throw new ReviewUserException("시트 응답을 읽지 못했습니다.", 502);
+            return $json;
+        }
+        $retry = ($code === 429 || $code >= 500 || $code === 0) && $attempt < 4;
+        if ($retry) {
+            usleep((int) min(2000000, pow(2, $attempt - 1) * 500000));
+            continue;
+        }
+        error_log("review sheets http " . $code);
+        if ($code === 401 || $code === 403) {
+            throw new ReviewUserException("시트 공유를 확인하세요.", 403);
+        }
+        if ($code === 404) throw new ReviewUserException("시트를 찾을 수 없습니다.", 404);
+        throw new ReviewUserException("시트를 읽지 못했습니다.", 502);
+    }
+    throw new ReviewUserException("시트를 읽지 못했습니다.", 502);
+}
+
+function review_sheet_get($config, $ranges) {
+    $token = review_sheets_token($config);
+    $parts = array(
+        "valueRenderOption=FORMATTED_VALUE",
+        "dateTimeRenderOption=FORMATTED_STRING",
+    );
+    foreach ($ranges as $range) $parts[] = "ranges=" . rawurlencode($range);
+    $url = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values:batchGet?" . implode("&", $parts);
+    return review_google_json("GET", $url, array("Authorization: Bearer " . $token), "");
+}
+
+function review_cell($row, $index) {
+    if (!is_array($row) || !isset($row[$index]) || $row[$index] === null) return "";
+    return trim((string) $row[$index]);
+}
+
+function review_objects_from_values($values, $headers) {
+    if (!is_array($values) || count($values) === 0) {
+        return array("rows" => array(), "blank" => 0, "header" => true);
+    }
+    if (!review_headers_match($values[0], $headers)) {
+        throw new ReviewUserException("시트 헤더가 명세와 다릅니다.", 500);
+    }
+    $rows = array();
+    $blank = 0;
+    $count = count($values);
+    for ($i = 1; $i < $count; $i++) {
+        $raw = is_array($values[$i]) ? $values[$i] : array();
+        $item = array();
+        $width = count($headers);
+        $empty = true;
+        for ($c = 0; $c < $width; $c++) {
+            $item[$headers[$c]] = review_cell($raw, $c);
+            if ($item[$headers[$c]] !== "") $empty = false;
+        }
+        if ($empty) continue;
+        if ($item["key"] === "") {
+            $blank++;
+            continue;
+        }
+        $rows[] = $item;
+    }
+    return array("rows" => $rows, "blank" => $blank, "header" => true);
+}
+
+function review_mark_duplicates(&$rows) {
+    $counts = array();
+    foreach ($rows as $row) {
+        $key = $row["key"];
+        if (!isset($counts[$key])) $counts[$key] = 0;
+        $counts[$key]++;
+    }
+    foreach ($rows as $index => $row) {
+        $rows[$index]["중복"] = $counts[$row["key"]] > 1;
+    }
+}
+
+function review_present_campaigns($rows, $today) {
+    review_mark_duplicates($rows);
+    $out = array();
+    foreach ($rows as $row) {
+        $deadline = review_parse_kst_date($row["모집마감"]);
+        $collected = review_parse_kst_date($row["수집일"]);
+        $out[] = array(
+            "key" => $row["key"],
+            "플랫폼" => $row["플랫폼"],
+            "캐릭터" => $row["캐릭터"],
+            "제목" => $row["제목"],
+            "유형" => $row["유형"],
+            "모집마감" => $row["모집마감"],
+            "모집마감일" => $deadline ? $deadline : "",
+            "디데이" => review_dday_label($deadline, $today),
+            "마감지남" => $deadline ? review_day_diff($deadline, $today) < 0 : false,
+            "임박" => $deadline ? review_is_imminent($deadline, $today) : false,
+            "발표일" => $row["발표일"],
+            "제공내용" => $row["제공내용"],
+            "신청조건" => $row["신청조건"],
+            "대표사진" => review_safe_url($row["대표사진"], true),
+            "링크" => review_safe_url($row["링크"], false),
+            "수집일" => $row["수집일"],
+            "수집일순" => $collected ? $collected : "",
+            "결정" => $row["결정"],
+            "중복" => $row["중복"],
+        );
+    }
+    return $out;
+}
+
+function review_present_applications($rows, $campaigns, $today) {
+    review_mark_duplicates($rows);
+    $byKey = array();
+    foreach ($campaigns as $campaign) {
+        if (!isset($byKey[$campaign["key"]])) $byKey[$campaign["key"]] = $campaign;
+    }
+    $out = array();
+    foreach ($rows as $row) {
+        $linked = isset($byKey[$row["key"]]) ? $byKey[$row["key"]] : null;
+        $reviewDate = review_parse_kst_date($row["리뷰마감"]);
+        $out[] = array(
+            "key" => $row["key"],
+            "캐릭터" => $row["캐릭터"],
+            "신청일시" => $row["신청일시"],
+            "상태" => $row["상태"],
+            "상태확인일" => $row["상태확인일"],
+            "리뷰마감" => $row["리뷰마감"],
+            "리뷰마감일" => $reviewDate ? $reviewDate : "",
+            "리뷰디데이" => review_dday_label($reviewDate, $today),
+            "메모" => $row["메모"],
+            "중복" => !empty($row["중복"]) || ($linked && !empty($linked["중복"])),
+            "캠페인없음" => $linked === null,
+            "제목" => $linked ? $linked["제목"] : "",
+            "플랫폼" => $linked ? $linked["플랫폼"] : "",
+            "대표사진" => $linked ? $linked["대표사진"] : "",
+            "링크" => $linked ? $linked["링크"] : "",
+            "결정" => $linked ? $linked["결정"] : "",
+        );
+    }
+    return $out;
+}
+
+function review_read_all($refresh) {
+    $config = review_config();
+    $cache = review_cache_file("sheet-cache.json");
+    if (!$refresh) {
+        $saved = review_read_cache_json($cache);
+        if (is_array($saved) && isset($saved["at"], $saved["payload"]) && (int) $saved["at"] > time() - 45) {
+            return $saved["payload"];
+        }
+    }
+    $data = review_sheet_get($config, array("'캠페인'!A:M", "'신청현황'!A:G"));
+    $ranges = isset($data["valueRanges"]) && is_array($data["valueRanges"]) ? $data["valueRanges"] : array();
+    $campaignValues = isset($ranges[0]["values"]) && is_array($ranges[0]["values"]) ? $ranges[0]["values"] : array();
+    $statusValues = isset($ranges[1]["values"]) && is_array($ranges[1]["values"]) ? $ranges[1]["values"] : array();
+    $campaigns = review_objects_from_values($campaignValues, review_campaign_headers());
+    $statuses = review_objects_from_values($statusValues, review_status_headers());
+    $today = (new DateTime("now", new DateTimeZone("Asia/Seoul")))->format("Y-m-d");
+    $campaignRows = review_present_campaigns($campaigns["rows"], $today);
+    $warnings = array();
+    if ($campaigns["blank"] > 0) $warnings[] = "캠페인에 key가 비어 있는 행이 " . $campaigns["blank"] . "개 있습니다.";
+    if ($statuses["blank"] > 0) $warnings[] = "신청현황에 key가 비어 있는 행이 " . $statuses["blank"] . "개 있습니다.";
+    $loose = review_loose_secret_warning();
+    if ($loose !== "") $warnings[] = $loose;
+    $payload = array(
+        "ok" => true,
+        "fetchedAt" => (new DateTime("now", new DateTimeZone("Asia/Seoul")))->format("Y-m-d H:i"),
+        "warnings" => $warnings,
+        "campaigns" => $campaignRows,
+        "applications" => review_present_applications($statuses["rows"], $campaignRows, $today),
+    );
+    review_write_cache_json($cache, array("at" => time(), "payload" => $payload));
+    return $payload;
+}
+
+function review_clear_sheet_cache() {
+    $cache = review_cache_file("sheet-cache.json");
+    if (is_file($cache)) @unlink($cache);
+}
+
+function review_update_decision($key, $decision) {
+    if (!is_string($key) || $key === "" || strlen($key) > 300 || preg_match('/[\x00-\x1F]/', $key)) {
+        throw new ReviewUserException("key가 올바르지 않습니다.", 400);
+    }
+    if (!review_valid_decision($decision)) {
+        throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
+    }
+    $config = review_config();
+    $lockPath = review_cache_file("decision.lock");
+    $lock = @fopen($lockPath, "c");
+    if (!$lock) throw new ReviewUserException("지금은 결정을 저장하지 못했습니다.", 503);
+    flock($lock, LOCK_EX);
+    try {
+        $token = review_sheets_token($config);
+        $url = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values/" . rawurlencode("'캠페인'!A:M") . "?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING";
+        $current = review_google_json("GET", $url, array("Authorization: Bearer " . $token), "");
+        $values = isset($current["values"]) && is_array($current["values"]) ? $current["values"] : array();
+        if (count($values) === 0 || !review_headers_match($values[0], review_campaign_headers())) {
+            throw new ReviewUserException("시트 헤더가 명세와 다릅니다.", 500);
+        }
+        $matches = array();
+        $count = count($values);
+        for ($i = 1; $i < $count; $i++) {
+            if (review_cell($values[$i], 0) === $key) $matches[] = $i + 1;
+        }
+        if (count($matches) === 0) throw new ReviewUserException("해당 key의 캠페인을 찾을 수 없습니다.", 404);
+        if (count($matches) > 1) throw new ReviewUserException("같은 key가 여러 행에 있어 쓰지 않았습니다.", 409);
+        $range = "'캠페인'!M" . $matches[0];
+        $write = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values/" . rawurlencode($range) . "?valueInputOption=USER_ENTERED";
+        review_google_json("PUT", $write, array(
+            "Authorization: Bearer " . $token,
+            "Content-Type: application/json",
+        ), json_encode(array("range" => $range, "majorDimension" => "ROWS", "values" => array(array($decision)))));
+        review_clear_sheet_cache();
+        return array("ok" => true, "key" => $key, "decision" => $decision);
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
+function review_read_cache_json($file) {
+    if (!is_file($file)) return null;
+    $text = @file_get_contents($file);
+    if ($text === false || $text === "") return null;
+    $json = json_decode($text, true);
+    return is_array($json) ? $json : null;
+}
+
+function review_write_cache_json($file, $payload) {
+    $flags = JSON_UNESCAPED_UNICODE;
+    if (defined("JSON_INVALID_UTF8_SUBSTITUTE")) $flags |= JSON_INVALID_UTF8_SUBSTITUTE;
+    $json = json_encode($payload, $flags);
+    if ($json === false) return;
+    $tmp = $file . ".tmp";
+    if (@file_put_contents($tmp, $json, LOCK_EX) === false) return;
+    @chmod($tmp, 0600);
+    @rename($tmp, $file);
+    @chmod($file, 0600);
+}

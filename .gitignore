@@ -1,0 +1,9 @@
+.env
+.env.local
+/data/
+*.log
+*-sa.json
+*oauth*.json
+client_secret*.json
+review-sa.json
+review-oauth.json

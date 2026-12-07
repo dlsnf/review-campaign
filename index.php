@@ -1,0 +1,91 @@
+<?php
+
+require_once __DIR__ . "/lib/bootstrap.php";
+
+try {
+    review_require_page();
+    $email = review_normalize_email($_SESSION["email"]);
+    $csrf = review_csrf_token();
+} catch (ReviewConfigException $error) {
+    review_show_config_error($error);
+}
+
+function review_options($values) {
+    $html = "";
+    foreach ($values as $value) {
+        $html .= "<option value=\"" . review_h($value) . "\">" . review_h($value) . "</option>";
+    }
+    return $html;
+}
+?>
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+  <meta name="csrf-token" content="<?php echo review_h($csrf); ?>">
+  <meta name="theme-color" content="#07070f">
+  <title>리뷰체험단</title>
+  <link rel="icon" href="img/favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip" href="#candidates">후보로 건너뛰기</a>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand-row">
+        <div class="brand">
+          <p class="eyebrow">REVIEW</p>
+          <h1>리뷰체험단</h1>
+        </div>
+        <p class="who"><?php echo review_h($email); ?></p>
+        <div class="top-actions">
+          <button type="button" class="btn" id="refresh">새로고침</button>
+          <form method="post" action="logout.php">
+            <input type="hidden" name="csrf" value="<?php echo review_h($csrf); ?>">
+            <button type="submit" class="btn btn-logout">로그아웃</button>
+          </form>
+        </div>
+      </div>
+      <p class="asof" id="asof">목록을 불러오는 중입니다.</p>
+      <div class="metrics" id="metrics"></div>
+      <p class="character-line" id="characterLine"></p>
+    </div>
+  </header>
+  <main class="wrap">
+    <p id="banner" class="banner" role="status" hidden></p>
+    <section class="panel" aria-labelledby="candidateHeading">
+      <div class="section-head">
+        <h2 id="candidateHeading">후보</h2>
+        <div class="tabs" id="decisionTabs" role="tablist" aria-label="결정">
+          <button type="button" class="tab is-on" role="tab" data-decision="미결정" data-label="미결정" aria-selected="true" aria-controls="candidates">미결정</button>
+          <button type="button" class="tab" role="tab" data-decision="수락" data-label="수락" aria-selected="false" aria-controls="candidates">수락</button>
+          <button type="button" class="tab" role="tab" data-decision="거절" data-label="거절" aria-selected="false" aria-controls="candidates">거절</button>
+          <button type="button" class="tab" role="tab" data-decision="전체" data-label="전체" aria-selected="false" aria-controls="candidates">전체</button>
+          <button type="button" class="tab" role="tab" data-decision="선정" data-label="선정된 리스트" aria-selected="false" aria-controls="candidates">선정된 리스트</button>
+          <button type="button" class="tab" role="tab" data-decision="리뷰완료" data-label="리뷰완료" aria-selected="false" aria-controls="candidates">리뷰완료</button>
+        </div>
+        <div class="filters">
+          <label>캐릭터 <select id="filterCharacter"><option value="">전체</option><?php echo review_options(review_characters()); ?></select></label>
+          <label>플랫폼 <select id="filterPlatform"><option value="">전체</option></select></label>
+          <label>유형 <select id="filterType"><option value="">전체</option><?php echo review_options(review_types()); ?></select></label>
+          <label>정렬 <select id="sortCampaign"><option value="deadline">모집마감 임박</option><option value="collected">수집일 최신</option><option value="title">제목</option></select></label>
+        </div>
+      </div>
+      <div id="candidates" class="cards"></div>
+    </section>
+    <section class="panel" aria-labelledby="applicationHeading">
+      <div class="section-head">
+        <h2 id="applicationHeading">신청 현황</h2>
+        <div class="filters">
+          <label>캐릭터 <select id="filterAppCharacter"><option value="">전체</option><?php echo review_options(review_characters()); ?></select></label>
+          <label>상태 <select id="filterStatus"><option value="">전체</option><?php echo review_options(review_statuses()); ?></select></label>
+        </div>
+      </div>
+      <div id="applications" class="cards"></div>
+    </section>
+  </main>
+  <script src="js/app.js"></script>
+</body>
+</html>
