@@ -239,6 +239,30 @@ h1, h2 { margin: 0; letter-spacing: -0.04em; }
   border-color: var(--accent);
   color: #d5dcff;
 }
+.decision-dock .accept.is-male {
+  background: #3d6fe0;
+  border-color: transparent;
+  color: #fff;
+}
+.decision-dock .accept.is-male:hover { background: #325fc8; }
+.decision-dock .accept.is-female {
+  background: #d64b70;
+  border-color: transparent;
+  color: #fff;
+}
+.decision-dock .accept.is-female:hover { background: #c13d62; }
+.decision-dock .accept.is-male.is-on,
+.decision-dock .accept.is-male.is-on:hover {
+  background: transparent;
+  border-color: #8eafff;
+  color: #d5e2ff;
+}
+.decision-dock .accept.is-female.is-on,
+.decision-dock .accept.is-female.is-on:hover {
+  background: transparent;
+  border-color: #ffb0c2;
+  color: #ffd5df;
+}
 .decision-dock .accept-all {
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -247,11 +271,27 @@ h1, h2 { margin: 0; letter-spacing: -0.04em; }
   cursor: pointer;
 }
 .decision-dock .accept.is-loading,
+.decision-dock .accept.is-male.is-loading,
+.decision-dock .accept.is-female.is-loading,
 .decision-dock .accept-all.is-loading {
   color: transparent;
 }
 .pick.is-on { background: var(--accent); border-color: transparent; color: #fff; }
-.pick.is-no { opacity: 0.55; color: var(--muted); text-decoration: line-through; }
+.pick.is-male {
+  background: rgba(70, 120, 235, 0.16);
+  border-color: rgba(120, 160, 255, 0.75);
+  color: #c5d6ff;
+}
+.pick.is-female {
+  background: rgba(220, 70, 105, 0.16);
+  border-color: rgba(255, 140, 165, 0.75);
+  color: #ffc6d2;
+}
+.pick.is-male.is-on { background: #3d6fe0; border-color: transparent; color: #fff; }
+.pick.is-female.is-on { background: #d64b70; border-color: transparent; color: #fff; }
+.pick.is-no { opacity: 0.72; text-decoration: line-through; }
+.pick.is-male.is-no { color: #9eb4ee; }
+.pick.is-female.is-no { color: #e7a8b8; }
 .pick.is-dup { opacity: 0.7; cursor: default; }
 .pick:disabled { opacity: 0.55; cursor: wait; }
 .accept-all:disabled { opacity: 0.55; cursor: wait; }
@@ -267,6 +307,8 @@ h1, h2 { margin: 0; letter-spacing: -0.04em; }
   text-overflow: ellipsis;
 }
 .status-line.is-blank { visibility: hidden; }
+.status-line.is-male { color: #b7cbff; }
+.status-line.is-female { color: #ffc0ce; }
 .kind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .kind strong { color: var(--muted); font-size: 13px; }
 .kind-value {

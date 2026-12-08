@@ -23,6 +23,13 @@
   var genderTab = "";
   var appGenderTab = "";
 
+  function scrollToTop() {
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    window.scrollTo(0, 0);
+  }
+
+  scrollToTop();
+
   var fields = [
     ["filterPlatform", "platform"],
     ["filterType", "type"],
@@ -721,7 +728,8 @@
     bucket.rows.forEach(function (row) {
       if (!row["중복"]) actionable.push(row);
     });
-    var node = el("span", "pick");
+    var tone = bucket.gender === "남" ? " is-male" : " is-female";
+    var node = el("span", "pick" + tone);
     if (!actionable.length) {
       node.classList.add("is-dup");
       node.title = "같은 key가 여러 행이라 여기서는 결정하지 않습니다.";
@@ -751,17 +759,21 @@
       return el("p", "note", gender + " · 같은 key가 여러 행이라 여기서는 결정하지 않습니다.");
     }
     var accepted = false;
+    var open = false;
     var spinning = false;
     rows.forEach(function (row) {
       if (row["결정"] === "수락") accepted = true;
+      else if (row["결정"] === "") open = true;
       if (batch[row.key] || busy[row.key]) spinning = true;
     });
-    var action = accepted ? "수락 취소" : "수락";
+    var cancel = accepted && !open;
+    var action = cancel ? "수락 취소" : "수락";
+    var tone = gender === "남" ? " is-male" : " is-female";
     var label = gender + " " + action;
-    var button = el("button", "btn accept" + (accepted ? " is-on" : " btn-primary"), label);
+    var button = el("button", "btn accept" + tone + (cancel ? " is-on" : " btn-primary"), label);
     button.type = "button";
     button.setAttribute("data-gender", gender);
-    button.setAttribute("aria-pressed", accepted ? "true" : "false");
+    button.setAttribute("aria-pressed", cancel ? "true" : "false");
     button.setAttribute("aria-label", label);
     if (spinning) {
       button.disabled = true;
@@ -779,14 +791,14 @@
         else if (row["결정"] === "거절") rejectedKeys.push(row.key);
         else if (row["결정"] === "") emptyKeys.push(row.key);
       });
-      var targets = acceptKeys;
-      var next = "";
-      if (!acceptKeys.length) {
-        targets = emptyKeys.slice();
-        if (rejectedKeys.length && window.confirm("거절했던 건이에요. 수락할까요?")) {
-          targets = targets.concat(rejectedKeys);
-        }
-        next = "수락";
+      var targets = [];
+      var next = "수락";
+      if (emptyKeys.length) targets = emptyKeys.slice();
+      else if (acceptKeys.length) {
+        targets = acceptKeys;
+        next = "";
+      } else if (rejectedKeys.length && window.confirm("거절했던 건이에요. 수락할까요?")) {
+        targets = rejectedKeys.slice();
       }
       if (!targets.length) return;
       button.disabled = true;
@@ -834,6 +846,7 @@
       return box;
     }
     grouped.list.forEach(function (bucket) {
+      var tone = bucket.gender === "남" ? " is-male" : " is-female";
       var texts = [];
       var seen = {};
       bucket.rows.forEach(function (row) {
@@ -844,11 +857,11 @@
         texts.push(text);
       });
       if (!texts.length) {
-        box.appendChild(el("p", "status-line is-blank", "상태"));
+        box.appendChild(el("p", "status-line is-blank" + tone, "상태"));
         return;
       }
       texts.forEach(function (text) {
-        box.appendChild(el("p", "status-line", bucket.gender + " · " + text));
+        box.appendChild(el("p", "status-line" + tone, bucket.gender + " · " + text));
       });
     });
     return box;
@@ -1131,6 +1144,7 @@
   function load(refresh) {
     var button = document.getElementById("refresh");
     button.disabled = true;
+    if (refresh) scrollToTop();
     showSkeletons();
     fetch("api/campaigns.php" + (refresh ? "?refresh=1" : ""), {
       credentials: "same-origin",
