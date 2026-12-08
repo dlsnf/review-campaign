@@ -10,3 +10,7 @@ Options -Indexes
   Header set Referrer-Policy "same-origin"
   Header set X-Robots-Tag "noindex, nofollow, noarchive"
 </IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/css text/javascript application/javascript application/x-javascript image/svg+xml
+</IfModule>

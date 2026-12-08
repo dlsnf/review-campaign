@@ -226,6 +226,15 @@ function review_boot() {
     review_session_start();
 }
 
+function review_accepts_gzip($header) {
+    return preg_match('/\bgzip\b/i', (string) $header) === 1;
+}
+
+function review_zlib_output_on() {
+    $zlib = ini_get("zlib.output_compression");
+    return is_string($zlib) && $zlib !== "" && $zlib !== "0" && strtolower($zlib) !== "off";
+}
+
 function review_json($status, $payload) {
     if (!headers_sent()) {
         http_response_code((int) $status);
@@ -236,7 +245,14 @@ function review_json($status, $payload) {
     if (defined("JSON_INVALID_UTF8_SUBSTITUTE")) $flags |= JSON_INVALID_UTF8_SUBSTITUTE;
     $json = json_encode($payload, $flags);
     if ($json === false) $json = "{\"ok\":false,\"error\":\"응답을 만들지 못했습니다.\"}";
+    // 큰 목록 JSON만 gzip. js/css는 .htaccess의 mod_deflate가 맡는다.
+    $level = ob_get_level();
+    $accept = isset($_SERVER["HTTP_ACCEPT_ENCODING"]) ? (string) $_SERVER["HTTP_ACCEPT_ENCODING"] : "";
+    if (!headers_sent() && !review_zlib_output_on() && function_exists("ob_gzhandler") && review_accepts_gzip($accept)) {
+        ob_start("ob_gzhandler");
+    }
     echo $json;
+    if (ob_get_level() > $level) ob_end_flush();
     exit;
 }
 

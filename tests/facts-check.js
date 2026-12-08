@@ -1,0 +1,109 @@
+"use strict";
+
+var facts = require("../js/facts.js");
+var failed = 0;
+
+function check(name, condition) {
+  if (condition) {
+    console.log("OK  " + name);
+    return;
+  }
+  failed += 1;
+  console.log("FAIL " + name);
+}
+
+var sample = "사진 15장 이상 · 1,000자 이상 · 동영상 1개";
+check("sample chips", JSON.stringify(facts.guideChips(sample)) === JSON.stringify([
+  "📷 사진 15장 이상",
+  "✍ 1,000자 이상",
+  "🎬 동영상 1개"
+]));
+check("photo plus", facts.photoFact("사진15+") === "사진 15+");
+check("photo plus spaced", facts.photoFact("사진 15 +") === "사진 15+");
+check("photo jang plus", facts.photoFact("사진15장+") === "사진 15장 이상");
+check("jang without photo word", facts.photoFact("모집 15장 이상") === "사진 15장 이상");
+check("photo none word", facts.photoFact("사진 없음") === "사진 수 없음");
+check("photo without", facts.photoFact("[사진없이 텍스트 10자이상]") === "사진 수 없음");
+check("stylec letters", facts.letterFact("[사진없이 텍스트 10자이상]") === "10자 이상");
+check("stylec buy", facts.letterFact("[구매평10자]") === "10자");
+check("comma letters", facts.letterFact("1,000자 이상") === "1,000자 이상");
+check("won is not letters", facts.letterFact("1000원") === "");
+check("jadong is not letters", facts.letterFact("10자동") === "");
+check("jawon is not letters", facts.letterFact("10자원") === "");
+check("letters before video", facts.letterFact("1,000자 이상 · 동영상 1개") === "1,000자 이상");
+check("later letters win", facts.letterFact("10자동 20자 이상") === "20자 이상");
+check("title chips", JSON.stringify(facts.guideChips("스타일씨 [구매평10자] [사진없이 텍스트 10자이상]")) === JSON.stringify([
+  "📷 사진 수 없음",
+  "✍ 10자 이상"
+]));
+
+check("memo caution", facts.isBotMemo("주의: 예전 행") === true);
+check("memo record", facts.isBotMemo("기록: 원문 유지") === true);
+check("memo state", facts.isBotMemo("원본 상태: 마감") === true);
+check("memo padded", facts.isBotMemo("  주의: 앞 공백") === true);
+check("memo not caution-word", facts.isBotMemo("주의사항: 가이드 아님") === false);
+check("explicit no guide", facts.isBotMemo("가이드 없음(사이트 미기재)") === false);
+check("empty is not memo", facts.isBotMemo("") === false);
+
+check("group pair", facts.groupId("레뷰_10_나누리", "나누리") === "레뷰_10");
+check("group mate", facts.groupId("레뷰_10_강도윤", "강도윤") === "레뷰_10");
+check("group underscore platform", facts.groupId("포블로그_99_스텔라", "스텔라") === "포블로그_99");
+check("group mismatch", facts.groupId("레뷰_10_나누리", "강도윤") === "레뷰_10_나누리");
+check("group plain key", facts.groupId("EX-1", "스텔라") === "EX-1");
+check("group empty character", facts.groupId("레뷰_10_나누리", "") === "레뷰_10_나누리");
+
+var upcoming = facts.deadlineSortKey("2026-12-10", false);
+var later = facts.deadlineSortKey("2026-12-12", false);
+var past = facts.deadlineSortKey("2026-12-01", true);
+var missing = facts.deadlineSortKey("", false);
+check("deadline order", upcoming < later && later < past && past < missing);
+
+check("letters within", facts.letterFact("30자이내") === "30자 이내");
+check("letters within spaced", facts.letterFact("50자 이내") === "50자 이내");
+check("letters under", facts.letterFact("50자 이하") === "50자 이하");
+check("photo words between", facts.photoFact("사진 최소 3장") === "사진 3장");
+check("product video", facts.videoFact("행사영상 제작") === "");
+check("product video cost", facts.videoFact("영상제작비") === "");
+check("product growth video", facts.videoFact("성장동영상") === "");
+check("product prelude", facts.videoFact("식전영상") === "");
+check("product photobook", facts.videoFact("여행포토북") === "");
+check("video required", facts.videoFact("동영상 필수") === "동영상 필수");
+check("explicit none class", facts.classifyCondition("가이드 없음(사이트 미기재)") === "none");
+check("empty class", facts.classifyCondition("") === "empty");
+check("old type is memo", facts.classifyCondition("배송형, 블로그") === "memo");
+check("old buy is memo", facts.classifyCondition("구매평, 페이백") === "memo");
+check("mid status is memo", facts.classifyCondition("방문형(숙박) / 원본 상태: 제외") === "memo");
+check("real guide class", facts.classifyCondition("사진 15장 이상 · 1,000자 이상 · 동영상 1개 · 키워드 #링티") === "guide");
+check("pick real over none", facts.pickGuide(["가이드 없음(사이트 미기재)", "사진 15장 이상"]) === "사진 15장 이상");
+check("pick none over old", facts.pickGuide(["배송형, 블로그", "가이드 없음(사이트 미기재)"]) === "가이드 없음(사이트 미기재)");
+check("pick old is empty", facts.pickGuide(["배송형, 블로그", "구매평, 페이백"]) === "");
+check("kind blog", facts.writingKind("배송형, 블로그") === "블로그");
+check("kind buy", facts.writingKind("구매평, 페이백") === "구매평");
+check("kind both", facts.writingKind("숙박, 블로그 구매평") === "블로그 · 구매평");
+check("kind none", facts.writingKind("배송형") === "구분 없음");
+check("kind payback alone", facts.writingKind("페이백") === "구분 없음");
+check("kind store review", facts.writingKind("스토어 리뷰") === "구매평");
+check("plus letters", facts.letterFact("1000자+") === "1000자 이상");
+check("plus photo tight", facts.photoFact("사진15+") === "사진 15+");
+check("bot caution is memo", facts.classifyCondition("주의: 사진15+,1000자+") === "memo");
+check("bot record mission is memo", facts.classifyCondition("기록: 누리 선택·보류: 미션") === "memo");
+check("bot state photo is memo", facts.classifyCondition("원본 상태: 사진 3장") === "memo");
+check("memo chips", JSON.stringify(facts.memoFactChips("주의: 사진15+,1000자+")) === JSON.stringify(["📷 사진 15+", "✍ 1000자 이상"]));
+check("memo chips skip video", JSON.stringify(facts.memoFactChips("주의: 동영상 1개")) === "[]");
+check("plain guide is not memo chips", JSON.stringify(facts.memoFactChips("사진 3장")) === "[]");
+check("pick bot memo empty", facts.pickGuide(["주의: 사진15+,1000자+"]) === "");
+check("mid video note is memo", facts.classifyCondition("초상권 활용 동의+동영상 필수로 미제출 / 원본 상태: 보류") === "memo");
+check("mid note skips video chip", JSON.stringify(facts.memoFactChips("초상권 활용 동의+동영상 필수로 미제출 / 원본 상태: 보류")) === "[]");
+check("mid buy note is memo", facts.classifyCondition("구매평, 페이백 / 원본 상태: 보류 / 비고: 메모") === "memo");
+check("input done is memo", facts.classifyCondition("배송형 / 먹는 사진·영상 안내 답변 입력 완료") === "memo");
+check("site error is memo", facts.classifyCondition("사이트 오류") === "memo");
+check("pick record is empty", facts.pickGuide(["초상권 활용 동의+동영상 필수로 미제출 / 원본 상태: 보류"]) === "");
+check("penalty guide stays", facts.classifyCondition("리뷰 미제출 시 패널티 · 사진 5장 이상") === "guide");
+check("draft done guide stays", facts.classifyCondition("원고 입력 완료 후 캡처 · 사진 3장") === "guide");
+check("site error in guide stays", facts.classifyCondition("사이트 오류 시 사진 5장") === "guide");
+
+if (failed > 0) {
+  console.log(failed + " failed");
+  process.exit(1);
+}
+console.log("all passed");

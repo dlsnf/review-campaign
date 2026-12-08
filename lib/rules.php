@@ -198,7 +198,7 @@ function review_characters() {
 }
 
 function review_types() {
-    return array("배송형", "방문형", "기자단", "기타");
+    return array("배송형", "방문형", "구매평", "기자단", "기타");
 }
 
 function review_statuses() {

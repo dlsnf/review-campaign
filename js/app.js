@@ -1,10 +1,13 @@
 (function () {
   "use strict";
 
+  var facts = window.ReviewFacts;
   var csrfNode = document.querySelector('meta[name="csrf-token"]');
   var csrf = csrfNode ? csrfNode.getAttribute("content") : "";
-  var state = { campaigns: [], applications: [], warnings: [], fetchedAt: "" };
+  var state = { campaigns: [], applications: [], warnings: [], fetchedAt: "", appByKey: {} };
+  var groupsById = {};
   var busy = {};
+  var batch = {};
   var held = {};
   var decisionTab = "미결정";
   var pageSize = 18;
@@ -14,6 +17,8 @@
     applications: { rows: [], builder: null, emptyText: "" }
   };
   var watcher = null;
+  var queryTimer = null;
+  var characterOrder = ["나누리", "강도윤", "이다영", "스텔라", "지니박", "공용"];
 
   var fields = [
     ["filterCharacter", "character"],
@@ -21,7 +26,8 @@
     ["filterType", "type"],
     ["sortCampaign", "sort"],
     ["filterAppCharacter", "appCharacter"],
-    ["filterStatus", "status"]
+    ["filterStatus", "status"],
+    ["filterQuery", "query"]
   ];
 
   function el(tag, className, text) {
@@ -53,16 +59,26 @@
     return "badge is-wait";
   }
 
+  function savedFilters() {
+    try { return JSON.parse(sessionStorage.getItem("review-filters") || "{}"); } catch (error) { return {}; }
+  }
+
+  function restoreSelect(id, key) {
+    var saved = savedFilters();
+    var node = document.getElementById(id);
+    if (node && typeof saved[key] === "string") node.value = saved[key];
+  }
+
   function loadFilters() {
-    var saved = {};
-    try { saved = JSON.parse(sessionStorage.getItem("review-filters") || "{}"); } catch (error) { saved = {}; }
+    var saved = savedFilters();
     fields.forEach(function (pair) {
       var node = document.getElementById(pair[0]);
       if (node && typeof saved[pair[1]] === "string") node.value = saved[pair[1]];
     });
-    if (saved.decision === "수락" || saved.decision === "거절" || saved.decision === "전체" || saved.decision === "선정" || saved.decision === "리뷰완료") {
-      decisionTab = saved.decision;
-    }
+    var known = { "수락": 1, "거절": 1, "전체": 1, "선정": 1, "리뷰완료": 1, "신청전": 1 };
+    if (known[saved.decision]) decisionTab = saved.decision;
+    var late = document.getElementById("showLate");
+    if (late) late.checked = saved.showLate !== false;
     setDecisionTab(decisionTab);
   }
 
@@ -73,6 +89,8 @@
       saved[pair[1]] = node ? node.value : "";
     });
     saved.decision = decisionTab;
+    var late = document.getElementById("showLate");
+    saved.showLate = !!(late && late.checked);
     sessionStorage.setItem("review-filters", JSON.stringify(saved));
   }
 
@@ -83,20 +101,89 @@
       tab.classList.toggle("is-on", on);
       tab.setAttribute("aria-selected", on ? "true" : "false");
     });
+    var wrap = document.getElementById("showLateWrap");
+    if (wrap) wrap.hidden = value !== "미결정";
   }
 
-  function undecidedOpen(row) {
-    return row["결정"] === "" && !row["마감지남"];
+  function showLateChecked() {
+    var node = document.getElementById("showLate");
+    return !!(node && node.checked);
+  }
+
+  function currentQuery() {
+    var node = document.getElementById("filterQuery");
+    return node ? node.value.trim().toLowerCase() : "";
   }
 
   function isReviewDone(row) {
-    if (row["상태"] === "리뷰완료") return true;
+    var status = String(row["상태"] || "").replace(/\s+/g, "");
+    if (status === "리뷰완료" || status === "등록완료" || status === "발행완료") return true;
     var memo = String(row["메모"] || "");
-    return memo.indexOf("리뷰완료") !== -1 || memo.indexOf("리뷰 완료") !== -1 || memo.indexOf("등록완료") !== -1 || memo.indexOf("등록 완료") !== -1 || memo.indexOf("발행완료") !== -1;
+    return memo.indexOf("리뷰완료") !== -1 || memo.indexOf("리뷰 완료") !== -1 || memo.indexOf("등록완료") !== -1 || memo.indexOf("등록 완료") !== -1 || memo.indexOf("발행완료") !== -1 || memo.indexOf("발행 완료") !== -1;
   }
 
   function isSelected(row) {
-    return row["상태"] === "승인" && !isReviewDone(row);
+    return String(row["상태"] || "").replace(/\s+/g, "") === "승인" && !isReviewDone(row);
+  }
+
+  function indexApps() {
+    var map = {};
+    state.applications.forEach(function (row) {
+      if (!map[row.key]) map[row.key] = [];
+      map[row.key].push(row);
+    });
+    state.appByKey = map;
+  }
+
+  function appFor(row) {
+    var list = state.appByKey[row.key] || [];
+    if (!list.length) return null;
+    var best = list[0];
+    var i;
+    for (i = 1; i < list.length; i += 1) {
+      if (String(list[i]["신청일시"] || "") > String(best["신청일시"] || "")) best = list[i];
+    }
+    return best;
+  }
+
+  function monthDay(value) {
+    var text = String(value || "").trim();
+    var iso = text.match(/(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) return iso[2] + "/" + iso[3];
+    var slash = text.match(/(?:^|\D)(\d{1,2})\/(\d{1,2})(?:\D|$)/);
+    if (!slash) return "";
+    var month = slash[1].length === 1 ? "0" + slash[1] : slash[1];
+    var day = slash[2].length === 1 ? "0" + slash[2] : slash[2];
+    return month + "/" + day;
+  }
+
+  function reviewBit(app) {
+    if (!app) return "";
+    var review = monthDay(app["리뷰마감일"] || app["리뷰마감"]);
+    if (!review) return "";
+    return "리뷰마감 " + review + (app["리뷰디데이"] ? " (" + app["리뷰디데이"] + ")" : "");
+  }
+
+  function memberStatusText(row) {
+    if (row["결정"] !== "수락") return decisionLabel(row["결정"]);
+    var app = appFor(row);
+    if (!app) return "수락 · 아직 신청 전";
+    var status = String(app["상태"] || "");
+    var compact = status.replace(/\s+/g, "");
+    var checked = monthDay(app["상태확인일"]);
+    var review = reviewBit(app);
+    if (compact === "승인") return review ? "승인 · " + review : "승인";
+    if (isReviewDone(app)) return review ? (status || "리뷰완료") + " · " + review : (status || "리뷰완료");
+    if (compact === "대기") {
+      var waiting = "수락 · 신청 대기";
+      if (checked) waiting += " (상태확인 " + checked + ")";
+      if (review) waiting += " · " + review;
+      return waiting;
+    }
+    var base = "수락 · " + (status || "상태 없음");
+    if (checked) base += " (상태확인 " + checked + ")";
+    if (review) base += " · " + review;
+    return base;
   }
 
   function campaignMap() {
@@ -107,17 +194,15 @@
     return map;
   }
 
-  function appType(row, map) {
-    if (row["유형"]) return row["유형"];
-    var linked = map[row.key];
-    return linked ? linked["유형"] : "";
+  function typeOf(row) {
+    return row["유형"] ? row["유형"] : "유형 미기재";
   }
 
-  function matchesApp(row, character, platform, type, map) {
-    if (character && row["캐릭터"] !== character) return false;
-    if (platform && row["플랫폼"] !== platform) return false;
-    if (type && appType(row, map) !== type) return false;
-    return true;
+  function resolvedType(row, map) {
+    if (row["유형"]) return row["유형"];
+    var linked = map[row.key];
+    if (linked && linked["유형"]) return linked["유형"];
+    return "유형 미기재";
   }
 
   function fillPlatforms() {
@@ -134,100 +219,244 @@
     if (names.indexOf(current) !== -1) select.value = current;
   }
 
+  function fillTypes() {
+    var select = document.getElementById("filterType");
+    var current = select.value;
+    var seen = {};
+    ["배송형", "방문형", "구매평", "기자단", "기타"].forEach(function (name) { seen[name] = true; });
+    state.campaigns.forEach(function (row) {
+      if (row["유형"]) seen[row["유형"]] = true;
+    });
+    var names = Object.keys(seen).sort(function (a, b) { return a.localeCompare(b, "ko"); });
+    select.textContent = "";
+    select.appendChild(new Option("전체", ""));
+    names.forEach(function (name) { select.appendChild(new Option(name, name)); });
+    select.appendChild(new Option("유형 미기재", "유형 미기재"));
+    if (current === "유형 미기재" || names.indexOf(current) !== -1) select.value = current;
+  }
+
   function count(list, test) {
     var total = 0;
     list.forEach(function (row) { if (test(row)) total += 1; });
     return total;
   }
 
-  function metric(label, value, warn) {
-    var node = el("div", warn && value > 0 ? "metric is-warn" : "metric");
-    node.appendChild(el("b", "", String(value)));
-    node.appendChild(el("span", "", label));
-    return node;
+  function undecidedOpen(row) {
+    return row["결정"] === "" && !row["마감지남"];
   }
 
   function renderStats() {
-    var box = document.getElementById("metrics");
-    box.textContent = "";
     var campaigns = state.campaigns;
-    var apps = state.applications;
-    [
-      ["후보", campaigns.length, false],
-      ["미결정", count(campaigns, function (row) { return undecidedOpen(row); }), false],
-      ["수락", count(campaigns, function (row) { return row["결정"] === "수락"; }), false],
-      ["거절", count(campaigns, function (row) { return row["결정"] === "거절"; }), false],
-      ["3일 이내", count(campaigns, function (row) { return row["결정"] === "" && row["임박"]; }), true],
-      ["대기", count(apps, function (row) { return row["상태"] === "대기"; }), false],
-      ["승인", count(apps, function (row) { return row["상태"] === "승인"; }), false],
-      ["반려", count(apps, function (row) { return row["상태"] === "반려"; }), false],
-      ["마감", count(apps, function (row) { return row["상태"] === "마감"; }), false],
-      ["실패", count(apps, function (row) { return row["상태"] === "실패"; }), false]
-    ].forEach(function (item) {
-      box.appendChild(metric(item[0], item[1], item[2]));
-    });
-    var names = ["나누리", "강도윤", "이다영", "스텔라", "지니박", "공용"];
-    document.getElementById("characterLine").textContent = "미결정 · " + names.map(function (name) {
+    document.getElementById("characterLine").textContent = "미결정 · " + characterOrder.map(function (name) {
       return name + " " + count(campaigns, function (row) {
         return row["캐릭터"] === name && undecidedOpen(row);
       });
     }).join(" · ");
-    var when = state.fetchedAt ? "기준 시각 " + state.fetchedAt : "";
-    document.getElementById("asof").textContent = when;
+    document.getElementById("asof").textContent = state.fetchedAt ? "기준 시각 " + state.fetchedAt : "";
   }
 
-  function passFilters(row, character, platform, type) {
+  function characterRank(name) {
+    var index = characterOrder.indexOf(name);
+    return index === -1 ? characterOrder.length : index;
+  }
+
+  function longest(list) {
+    var best = "";
+    list.forEach(function (text) {
+      if (text && text.length > best.length) best = text;
+    });
+    return best;
+  }
+
+  function finishGroup(group) {
+    var members = group.members.slice().sort(function (a, b) {
+      var rank = characterRank(a["캐릭터"]) - characterRank(b["캐릭터"]);
+      if (rank !== 0) return rank;
+      return String(a["캐릭터"]).localeCompare(String(b["캐릭터"]), "ko");
+    });
+    group.members = members;
+    var titles = [];
+    var offers = [];
+    var guides = [];
+    var conditions = [];
+    var memos = [];
+    var memoSeen = {};
+    var deadline = "";
+    var deadlineRaw = "";
+    var dday = "";
+    var past = false;
+    var collected = "";
+    var photoUrl = "";
+    var link = "";
+    var announce = "";
+    var platform = "";
+    var types = [];
+    var typeSeen = {};
+    members.forEach(function (row) {
+      if (row["제목"]) titles.push(row["제목"]);
+      if (row["제공내용"]) offers.push(row["제공내용"]);
+      var raw = String(row["신청조건"] || "").trim();
+      if (raw) conditions.push(raw);
+      var kind = facts.classifyCondition(raw);
+      if (kind === "guide") guides.push(raw);
+      else if (kind === "memo" && !memoSeen[raw]) {
+        memoSeen[raw] = true;
+        memos.push(raw);
+      }
+      var iso = row["모집마감일"] || "";
+      if (iso && (!deadline || iso < deadline)) {
+        deadline = iso;
+        deadlineRaw = row["모집마감"] || "";
+        dday = row["디데이"] || "";
+        past = !!row["마감지남"];
+      }
+      if (!deadline && !deadlineRaw && row["모집마감"]) deadlineRaw = row["모집마감"];
+      if ((row["수집일순"] || "") > collected) collected = row["수집일순"] || "";
+      if (!photoUrl && row["대표사진"]) photoUrl = row["대표사진"];
+      if (!link && row["링크"]) link = row["링크"];
+      if (!announce && row["발표일"]) announce = row["발표일"];
+      if (!platform && row["플랫폼"]) platform = row["플랫폼"];
+      if (row["유형"] && !typeSeen[row["유형"]]) {
+        typeSeen[row["유형"]] = true;
+        types.push(row["유형"]);
+      }
+    });
+    group.title = longest(titles);
+    group.offer = longest(offers);
+    group.guide = facts.pickGuide(conditions);
+    group.memos = memos;
+    group.blob = titles.concat(offers, guides).join("\n");
+    group.kind = facts.writingKind(titles.concat(offers, conditions, types).join("\n"));
+    group.deadline = deadline;
+    group.deadlineRaw = deadlineRaw;
+    group.dday = dday;
+    group.past = past;
+    group.collected = collected;
+    group.photo = photoUrl;
+    group.link = link;
+    group.announce = announce;
+    group.platform = platform;
+    group.type = types.join(" · ");
+    group.sortKey = facts.deadlineSortKey(deadline, past);
+    var dup = false;
+    var open = false;
+    members.forEach(function (row) {
+      if (row["중복"]) dup = true;
+      if (row["결정"] === "") open = true;
+    });
+    group.dup = dup;
+    group.open = open;
+  }
+
+  function buildGroups(rows) {
+    var map = {};
+    var order = [];
+    rows.forEach(function (row) {
+      var id = facts.groupId(row.key, row["캐릭터"]);
+      if (!map[id]) {
+        map[id] = { id: id, members: [] };
+        order.push(map[id]);
+      }
+      map[id].members.push(row);
+    });
+    groupsById = {};
+    order.forEach(function (group) {
+      finishGroup(group);
+      groupsById[group.id] = group;
+    });
+    return order;
+  }
+
+  function queryMatch(row, query) {
+    if (!query) return true;
+    var hay = (String(row["제목"] || "") + "\n" + String(row["플랫폼"] || "")).toLowerCase();
+    return hay.indexOf(query) !== -1;
+  }
+
+  function memberContext(row, character, platform, type, query) {
     if (character && row["캐릭터"] !== character) return false;
     if (platform && row["플랫폼"] !== platform) return false;
-    if (type && row["유형"] !== type) return false;
-    return true;
+    if (type && typeOf(row) !== type) return false;
+    return queryMatch(row, query);
   }
 
   function passDecision(row, decision) {
-    if (decision === "미결정") return undecidedOpen(row);
+    if (decision === "미결정") {
+      if (row["결정"] !== "") return false;
+      if (row["마감지남"] && !showLateChecked()) return false;
+      return true;
+    }
     if (decision === "수락" || decision === "거절") return row["결정"] === decision;
+    if (decision === "신청전") return row["결정"] === "수락" && !appFor(row);
     return true;
   }
 
-  function matches(row, character, platform, type, decision) {
-    return passFilters(row, character, platform, type) && passDecision(row, decision);
+  function groupHits(group, character, platform, type, decision, query, useHeld) {
+    var i;
+    for (i = 0; i < group.members.length; i += 1) {
+      var row = group.members[i];
+      if (!memberContext(row, character, platform, type, query)) continue;
+      if (passDecision(row, decision) || (useHeld && held[row.key])) return true;
+    }
+    return false;
   }
 
-  function shownCampaign(row, character, platform, type, decision) {
-    if (!passFilters(row, character, platform, type)) return false;
-    if (held[row.key]) return true;
-    return passDecision(row, decision);
-  }
-
-  function sortedCampaigns(rows) {
+  function sortedGroups(groups) {
     var mode = document.getElementById("sortCampaign").value;
-    return rows.slice().sort(function (a, b) {
-      if (mode === "title") return String(a["제목"]).localeCompare(String(b["제목"]), "ko");
+    return groups.slice().sort(function (a, b) {
+      if (mode === "title") return String(a.title).localeCompare(String(b.title), "ko");
       if (mode === "collected") {
-        var ac = a["수집일순"] || "0000-00-00";
-        var bc = b["수집일순"] || "0000-00-00";
+        var ac = a.collected || "0000-00-00";
+        var bc = b.collected || "0000-00-00";
         if (ac !== bc) return ac < bc ? 1 : -1;
-      } else {
-        var ad = a["모집마감일"] || "9999-99-99";
-        var bd = b["모집마감일"] || "9999-99-99";
-        if (ad !== bd) return ad < bd ? -1 : 1;
+      } else if (a.sortKey !== b.sortKey) {
+        return a.sortKey < b.sortKey ? -1 : 1;
       }
-      return String(a["제목"]).localeCompare(String(b["제목"]), "ko");
+      return String(a.title).localeCompare(String(b.title), "ko");
     });
   }
 
+  function summaryStatus(group) {
+    var labels = [];
+    var seenLabel = {};
+    group.members.forEach(function (row) {
+      var label = decisionLabel(row["결정"]);
+      if (seenLabel[label]) return;
+      seenLabel[label] = true;
+      labels.push(label);
+    });
+    return labels.join(" · ");
+  }
+
+  function deadlineText(group) {
+    var label = monthDay(group.deadline) || "";
+    if (!label && group.deadlineRaw && !group.deadline) label = group.deadlineRaw;
+    if (!label) return "";
+    return "마감 " + label + (group.dday ? " (" + group.dday + ")" : "");
+  }
+
+  function summaryText(group) {
+    var parts = [summaryStatus(group)];
+    var due = deadlineText(group);
+    if (due) parts.push(due);
+    if (group.type) parts.push(group.type);
+    return parts.join(" · ");
+  }
+
   function addLine(parent, label, value) {
+    if (value == null || String(value).trim() === "") return;
     var line = el("p", "line");
     line.appendChild(el("strong", "", label + " "));
-    line.appendChild(document.createTextNode(value || "없음"));
+    line.appendChild(document.createTextNode(String(value)));
     parent.appendChild(line);
   }
 
   function addClamp(parent, label, value) {
-    addLine(parent, label, value || "없음");
+    if (value == null || String(value).trim() === "") return;
+    addLine(parent, label, value);
     var line = parent.lastChild;
     line.classList.add("clamp");
-    if ((value || "").length > 70) {
+    if (String(value).length > 70) {
       var button = el("button", "more", "더 보기");
       button.type = "button";
       button.addEventListener("click", function () {
@@ -239,54 +468,38 @@
   }
 
   function photo(url) {
+    if (!url) return null;
     var frame = el("div", "photo");
-    if (!url) return frame;
     var image = document.createElement("img");
     image.alt = "";
     image.loading = "lazy";
     image.decoding = "async";
     image.referrerPolicy = "no-referrer";
-    image.addEventListener("error", function () {
-      image.remove();
-    });
+    image.addEventListener("error", function () { frame.remove(); });
     image.src = url;
     frame.appendChild(image);
     return frame;
   }
 
-  function linkLine(parent, url) {
-    if (!url) return;
+  function sourceLink(url) {
+    if (!url) return null;
     var anchor = document.createElement("a");
+    anchor.className = "source-link";
     anchor.href = url;
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer";
     anchor.referrerPolicy = "no-referrer";
-    anchor.textContent = "원문 보기";
-    var line = el("p", "line");
-    line.appendChild(anchor);
-    parent.appendChild(line);
+    anchor.textContent = "원문보기";
+    return anchor;
   }
 
-  function reviewGuide(row) {
-    var source = row;
-    if (!Object.prototype.hasOwnProperty.call(row, "신청조건")) {
-      var linked = campaignMap()[row.key];
-      if (linked) source = linked;
-    }
-    var platform = source["플랫폼"] || row["플랫폼"] || "플랫폼 없음";
-    var blob = [source["제목"], source["제공내용"], source["신청조건"], source["유형"], row["메모"]].join("\n");
-    var buy = /구매평|구매형|스토어리뷰|스토어\s*리뷰|페이백/.test(blob);
-    var blog = /블로그/.test(blob);
-    if (buy && blog) return platform + " · 블로그와 구매형";
-    if (buy) return platform + " · 구매형";
-    if (blog) return platform + " · 블로그";
-    return platform + " · 구매형·블로그 구분 없음";
-  }
-
-  function addGuide(parent, row) {
-    var line = el("p", "line guide");
-    line.appendChild(el("strong", "", "채널 "));
-    line.appendChild(document.createTextNode(reviewGuide(row)));
+  function addCharacterLine(parent, name, url) {
+    if ((name == null || String(name).trim() === "") && !url) return;
+    var line = el("p", "line with-source");
+    line.appendChild(el("strong", "", "캐릭터 "));
+    if (name != null && String(name).trim() !== "") line.appendChild(document.createTextNode(String(name)));
+    var link = sourceLink(url);
+    if (link) line.appendChild(link);
     parent.appendChild(line);
   }
 
@@ -295,50 +508,19 @@
     return campaignMap()[row.key] || row;
   }
 
-  function photoFact(text) {
-    var found = text.match(/사진\s*(\d[\d,]*)\s*(장|개|컷)(\s*이상)?/);
-    if (found) return "사진 " + found[1] + found[2] + (found[3] ? " 이상" : "");
-    if (/사진[^\n]{0,16}없음/.test(text)) return "사진 수 없음";
-    return "";
-  }
-
-  function videoFact(text) {
-    if (/동영상\s*(?:금지|불가)|영상\s*(?:금지|불가)|동영상\s*칩\s*없음/.test(text)) return "동영상 없음";
-    if (/동영상[^\n]{0,20}없음|영상[^\n]{0,20}없음/.test(text)) return "동영상 없음";
-    if (/영상은\s*선택|동영상은\s*선택/.test(text)) return "동영상 선택";
-    var timed = text.match(/(?:동영상|영상)\s*(\d+)\s*초\s*이상(?:\s*(\d+)\s*개)?/);
-    if (timed) return "동영상 " + (timed[2] ? timed[2] + "개 · " : "") + timed[1] + "초 이상";
-    var count = text.match(/(?:동영상|영상)\s*(\d+)\s*개(\s*이상)?(?:\s*\(각\s*(\d+)\s*초)?/);
-    if (count) {
-      var label = "동영상 " + count[1] + "개" + (count[2] ? " 이상" : "");
-      if (count[3]) label += " · 각 " + count[3] + "초";
-      return label;
-    }
-    var seconds = text.match(/(\d+)\s*초[^\n]{0,12}(?:동영상|영상)/);
-    if (seconds) return "동영상 " + seconds[1] + "초";
-    if (/동영상|영상/.test(text)) return "동영상 있음";
-    return "";
-  }
-
-  function letterFact(text) {
-    var found = text.match(/(\d[\d,]*)\s*자(\s*이상)?/);
-    if (found) return found[1] + "자" + (found[2] ? " 이상" : "");
-    if (/글자\s*수[^\n]{0,16}없음/.test(text)) return "글자 수 없음";
-    return "";
-  }
-
-  function addImportant(parent, className, title, value, facts) {
+  function addImportant(parent, className, title, value, chips) {
     var block = el("section", "block " + className);
     block.appendChild(el("h4", "", title));
-    if (facts.length) {
+    if (chips.length) {
       var row = el("div", "facts");
-      facts.forEach(function (fact) { row.appendChild(el("span", "fact", fact)); });
+      chips.forEach(function (chip) { row.appendChild(el("span", "fact", chip)); });
       block.appendChild(row);
     }
+    if (!value) return parent.appendChild(block);
     var text = el("p", "detail clamp");
-    text.textContent = value || "없음";
+    text.textContent = value;
     block.appendChild(text);
-    if ((value || "").length > 120) {
+    if (value.length > 120) {
       var button = el("button", "more", "더 보기");
       button.type = "button";
       button.addEventListener("click", function () {
@@ -350,32 +532,235 @@
     parent.appendChild(block);
   }
 
-  function addOfferAndGuide(parent, row) {
-    var fields = campaignFields(row);
-    var offer = fields["제공내용"] || "";
-    var guide = fields["신청조건"] || "";
-    var blob = offer + "\n" + guide;
-    var facts = [photoFact(blob), videoFact(blob), letterFact(blob)].filter(function (item) { return item; });
-    addImportant(parent, "offer", "제공내용", offer, []);
-    addImportant(parent, "guide", "작성 가이드", guide, facts);
+  function addMemo(parent, memo) {
+    var line = el("p", "memo clamp");
+    line.appendChild(el("strong", "", "메모 "));
+    line.appendChild(document.createTextNode(memo));
+    parent.appendChild(line);
+    if (memo.length > 80) {
+      var button = el("button", "more", "더 보기");
+      button.type = "button";
+      button.addEventListener("click", function () {
+        var closed = line.classList.toggle("clamp");
+        button.textContent = closed ? "더 보기" : "접기";
+      });
+      parent.appendChild(button);
+    }
   }
 
-  function choiceButton(label, className, row) {
-    var chosen = row["결정"] === label;
-    var button = el("button", "btn " + className + (chosen ? " is-chosen" : ""), chosen ? label + " 취소" : label);
+  function factChips(view) {
+    var chips = facts.guideChips(view.blob);
+    var seen = {};
+    chips.forEach(function (chip) { seen[chip] = true; });
+    (view.memos || []).forEach(function (memo) {
+      facts.memoFactChips(memo).forEach(function (chip) {
+        if (seen[chip]) return;
+        seen[chip] = true;
+        chips.push(chip);
+      });
+    });
+    return chips;
+  }
+
+  function addGuideView(parent, view) {
+    var chips = factChips(view);
+    var guideText = view.guide || "";
+    if (!guideText && !chips.length) guideText = "가이드 미수집";
+    if (view.offer) addImportant(parent, "offer", "제공", view.offer, []);
+    addImportant(parent, "guide", "작성 가이드", guideText, chips);
+    view.memos.forEach(function (memo) { addMemo(parent, memo); });
+  }
+
+  function addOfferAndGuide(parent, row) {
+    var fieldsRow = campaignFields(row);
+    var raw = String(fieldsRow["신청조건"] || "").trim();
+    var kind = facts.classifyCondition(raw);
+    var guide = kind === "guide" || kind === "none" ? raw : "";
+    var memos = kind === "memo" && raw ? [raw] : [];
+    var offer = fieldsRow["제공내용"] || "";
+    var title = fieldsRow["제목"] || row["제목"] || "";
+    var typeName = fieldsRow["유형"] || row["유형"] || "";
+    var written = kindNode(facts.writingKind([title, offer, raw, typeName, row["메모"] || ""].join("\n")));
+    if (written) parent.appendChild(written);
+    addGuideView(parent, {
+      offer: offer,
+      guide: guide,
+      memos: memos,
+      blob: [title, offer, kind === "guide" ? guide : ""].join("\n")
+    });
+  }
+
+  function kindNode(label) {
+    if (!label || label === "구분 없음") return null;
+    var tone = "both";
+    if (label.indexOf("블로그") === -1) tone = "buy";
+    else if (label.indexOf("구매평") === -1) tone = "blog";
+    var line = el("p", "kind");
+    line.appendChild(el("strong", "", "작성"));
+    line.appendChild(el("span", "kind-value is-" + tone, label));
+    return line;
+  }
+
+  function acceptKeys(group) {
+    var keys = [];
+    var seen = {};
+    group.members.forEach(function (row) {
+      if (row["중복"] || row["결정"] !== "" || seen[row.key]) return;
+      seen[row.key] = true;
+      keys.push(row.key);
+    });
+    return keys;
+  }
+
+  function acceptAllButton(group) {
+    var button = el("button", "accept-all", "모두 수락");
     button.type = "button";
-    button.setAttribute("aria-pressed", chosen ? "true" : "false");
+    var pending = acceptKeys(group);
+    var spinning = false;
+    var i;
+    if (!pending.length) {
+      button.disabled = true;
+      button.classList.add("is-held");
+    }
+    for (i = 0; i < pending.length; i += 1) {
+      if (batch[pending[i]] || busy[pending[i]]) {
+        button.disabled = true;
+        spinning = true;
+      }
+    }
+    if (spinning) {
+      button.classList.add("is-loading");
+      button.setAttribute("aria-busy", "true");
+    }
     button.addEventListener("click", function () {
-      sendDecision(row.key, chosen ? "" : label);
+      var keys = acceptKeys(groupsById[group.id] || group);
+      if (!keys.length || button.disabled) return;
+      keys.forEach(function (key) { batch[key] = true; });
+      button.disabled = true;
+      button.classList.add("is-loading");
+      button.setAttribute("aria-busy", "true");
+      var rest = keys.slice();
+      function step() {
+        if (!rest.length) return;
+        var key = rest.shift();
+        sendDecision(key, "수락", function (ok) {
+          delete batch[key];
+          if (!ok) {
+            rest.forEach(function (left) { delete batch[left]; });
+            syncDecisionCard(key);
+            return;
+          }
+          if (!rest.length) {
+            syncDecisionCard(key);
+            say(state.warnings.join(" "));
+            return;
+          }
+          step();
+        });
+      }
+      step();
     });
     return button;
   }
 
-  function decisionActions(row) {
-    var actions = el("div", "actions");
-    actions.appendChild(choiceButton("수락", "btn-primary", row));
-    actions.appendChild(choiceButton("거절", "btn-danger", row));
-    return actions;
+  function characterChips(group) {
+    var chips = [];
+    group.members.forEach(function (row) {
+      if (row["중복"]) {
+        var folded = false;
+        var i;
+        for (i = 0; i < chips.length; i += 1) {
+          if (chips[i].dup && chips[i].key === row.key) {
+            chips[i].rows.push(row);
+            folded = true;
+            break;
+          }
+        }
+        if (!folded) chips.push({ name: row["캐릭터"] || "(없음)", key: row.key, dup: true, rows: [row] });
+        return;
+      }
+      chips.push({ name: row["캐릭터"] || "(없음)", key: row.key, dup: false, rows: [row] });
+    });
+    return chips;
+  }
+
+  function nameMark(chip) {
+    var node = el("span", "pick");
+    var decision = chip.dup ? "" : chip.rows[0]["결정"];
+    if (decision === "수락") node.appendChild(el("span", "pick-mark", "✓"));
+    node.appendChild(document.createTextNode(chip.name));
+    if (chip.dup) {
+      node.classList.add("is-dup");
+      node.title = "같은 key가 여러 행이라 여기서는 결정하지 않습니다.";
+    } else if (decision === "수락") node.classList.add("is-on");
+    else if (decision === "거절") node.classList.add("is-no");
+    return node;
+  }
+
+  function acceptControl(row, namePrefix) {
+    var decision = row["결정"];
+    var chosen = decision === "수락";
+    var action = chosen ? "수락 취소" : "수락";
+    var button = el("button", "btn accept" + (chosen ? " is-on" : " btn-primary"), namePrefix ? namePrefix + " " + action : action);
+    button.type = "button";
+    button.setAttribute("data-key", row.key);
+    button.setAttribute("aria-pressed", chosen ? "true" : "false");
+    button.setAttribute("aria-label", (row["캐릭터"] || "캐릭터") + " " + action);
+    button.addEventListener("click", function () {
+      if (chosen) {
+        sendDecision(row.key, "");
+        return;
+      }
+      if (decision === "거절" && !window.confirm("거절했던 건이에요. 수락할까요?")) return;
+      sendDecision(row.key, "수락");
+    });
+    return button;
+  }
+
+  function summaryRow(group) {
+    var row = el("div", "summary-row");
+    row.appendChild(el("p", "summary", summaryText(group)));
+    var picks = el("div", "picks");
+    characterChips(group).forEach(function (chip) {
+      picks.appendChild(nameMark(chip));
+    });
+    var link = sourceLink(group.link);
+    if (link) picks.appendChild(link);
+    row.appendChild(picks);
+    return row;
+  }
+
+  function decisionDock(group) {
+    var dock = el("div", "decision-dock");
+    var named = 0;
+    characterChips(group).forEach(function (chip) {
+      if (!chip.dup) named += 1;
+    });
+    characterChips(group).forEach(function (chip) {
+      if (chip.dup) {
+        dock.appendChild(el("p", "note", chip.name + " · 같은 key가 여러 행이라 여기서는 결정하지 않습니다."));
+        return;
+      }
+      dock.appendChild(acceptControl(chip.rows[0], named > 1 ? chip.name : ""));
+    });
+    if (named >= 2) dock.appendChild(acceptAllButton(group));
+    return dock;
+  }
+
+  function statusBlock(group) {
+    var box = el("div", "status-lines");
+    var shown = [];
+    characterChips(group).forEach(function (chip) {
+      if (!chip.dup) shown.push(chip);
+    });
+    shown.forEach(function (chip) {
+      var row = chip.rows[0];
+      var text = row["결정"] === "수락" ? memberStatusText(row) : "";
+      if (text && shown.length > 1) text = chip.name + " · " + text;
+      var line = el("p", "status-line" + (text ? "" : " is-blank"), text || "상태");
+      box.appendChild(line);
+    });
+    return box;
   }
 
   function platformLogoSrc(name) {
@@ -407,55 +792,56 @@
     return "";
   }
 
-  function addTitle(parent, row, title) {
+  function addTitle(parent, platform, title) {
     var head = el("div", "title-row");
     var mark = el("span", "logo");
-    var src = platformLogoSrc(row["플랫폼"]);
+    var src = platformLogoSrc(platform);
     if (src) {
       var image = document.createElement("img");
       image.alt = "";
       image.src = src;
       image.addEventListener("error", function () {
         image.remove();
-        mark.textContent = String(row["플랫폼"] || "?").slice(0, 1);
+        mark.textContent = String(platform || "?").slice(0, 1);
       });
       mark.appendChild(image);
     } else {
-      mark.textContent = String(row["플랫폼"] || "?").slice(0, 1);
+      mark.textContent = String(platform || "?").slice(0, 1);
     }
     head.appendChild(mark);
-    head.appendChild(el("h3", "", title));
+    var copy = el("div", "title-copy");
+    if (platform) copy.appendChild(el("p", "platform-name", platform));
+    copy.appendChild(el("h3", "", title || "(제목 없음)"));
+    head.appendChild(copy);
     parent.appendChild(head);
   }
 
-  function campaignCard(row) {
+  function announceText(value) {
+    var short = monthDay(value);
+    return short || String(value || "");
+  }
+
+  function campaignCard(group) {
     var card = el("article", "card");
-    card.setAttribute("data-key", row.key);
-    if (row["중복"]) card.classList.add("is-dup");
-    if (row["결정"] === "" && row["마감지남"]) card.classList.add("is-late");
-    card.appendChild(photo(row["대표사진"]));
+    card.setAttribute("data-group", group.id);
+    if (group.dup) card.classList.add("is-dup");
+    if (group.open && group.past) card.classList.add("is-late");
+    var shot = photo(group.photo);
+    if (shot) card.appendChild(shot);
     var body = el("div", "card-body");
-    var badges = el("div", "meta");
-    badges.appendChild(el("span", badgeClass(row["결정"]), decisionLabel(row["결정"])));
-    if (row["디데이"]) badges.appendChild(el("span", "badge", row["디데이"]));
-    body.appendChild(badges);
-    addTitle(body, row, row["제목"] || "(제목 없음)");
-    addOfferAndGuide(body, row);
-    addGuide(body, row);
-    addLine(body, "캐릭터", row["캐릭터"]);
-    addLine(body, "플랫폼", row["플랫폼"]);
-    addLine(body, "유형", row["유형"]);
-    var deadline = "날짜 없음";
-    if (row["모집마감"] && row["모집마감일"]) deadline = row["모집마감"];
-    else if (row["모집마감"]) deadline = row["모집마감"] + " · 날짜 없음";
-    addLine(body, "모집마감", deadline);
-    addLine(body, "발표일", row["발표일"]);
-    linkLine(body, row["링크"]);
-    if (row["중복"]) {
-      body.appendChild(el("p", "note", "같은 key가 여러 행이라 여기서는 결정하지 않습니다."));
-    } else {
-      body.appendChild(decisionActions(row));
-    }
+    body.appendChild(summaryRow(group));
+    var written = kindNode(group.kind);
+    if (written) body.appendChild(written);
+    addTitle(body, group.platform, group.title);
+    addGuideView(body, {
+      offer: group.offer,
+      guide: group.guide,
+      memos: group.memos,
+      blob: group.blob
+    });
+    if (group.announce) addLine(body, "발표일", announceText(group.announce));
+    body.appendChild(statusBlock(group));
+    body.appendChild(decisionDock(group));
     card.appendChild(body);
     return card;
   }
@@ -463,22 +849,21 @@
   function applicationCard(row) {
     var card = el("article", "card");
     if (row["캠페인없음"] || row["중복"]) card.classList.add("is-dup");
-    card.appendChild(photo(row["대표사진"]));
+    var shot = photo(row["대표사진"]);
+    if (shot) card.appendChild(shot);
     var body = el("div", "card-body");
     var badges = el("div", "meta");
-    badges.appendChild(el("span", badgeClass(row["상태"]), row["상태"] || "상태 없음"));
+    if (row["상태"]) badges.appendChild(el("span", badgeClass(row["상태"]), row["상태"]));
     if (row["리뷰디데이"]) badges.appendChild(el("span", "badge", "리뷰 " + row["리뷰디데이"]));
-    body.appendChild(badges);
-    addTitle(body, row, row["제목"] || row.key);
+    if (badges.childNodes.length) body.appendChild(badges);
+    addTitle(body, row["플랫폼"], row["제목"] || row.key);
     addOfferAndGuide(body, row);
-    addGuide(body, row);
-    addLine(body, "캐릭터", row["캐릭터"]);
-    addLine(body, "플랫폼", row["플랫폼"]);
+    addCharacterLine(body, row["캐릭터"], row["링크"]);
     addLine(body, "신청일시", row["신청일시"]);
     addLine(body, "상태확인일", row["상태확인일"]);
-    addLine(body, "리뷰마감", row["리뷰마감일"] ? row["리뷰마감"] : (row["리뷰마감"] ? row["리뷰마감"] + " · 날짜 없음" : "날짜 없음"));
+    if (row["리뷰마감일"]) addLine(body, "리뷰마감", monthDay(row["리뷰마감일"]) + (row["리뷰디데이"] ? " (" + row["리뷰디데이"] + ")" : ""));
+    else addLine(body, "리뷰마감", row["리뷰마감"]);
     addClamp(body, "메모", row["메모"]);
-    linkLine(body, row["링크"]);
     if (row["캠페인없음"]) body.appendChild(el("p", "note", "원본 캠페인이 없습니다."));
     if (row["중복"]) body.appendChild(el("p", "note", "같은 key가 여러 행입니다."));
     card.appendChild(body);
@@ -523,6 +908,44 @@
     }
   }
 
+  function skeletonCard() {
+    var card = el("article", "card is-skeleton");
+    card.setAttribute("aria-hidden", "true");
+    var body = el("div", "card-body");
+    var top = el("div", "sk-row");
+    top.appendChild(el("div", "sk sk-line"));
+    top.appendChild(el("div", "sk sk-chip"));
+    body.appendChild(top);
+    body.appendChild(el("div", "sk sk-title"));
+    body.appendChild(el("div", "sk sk-block"));
+    card.appendChild(body);
+    return card;
+  }
+
+  function showSkeletons() {
+    ["candidates", "applications"].forEach(function (id) {
+      var box = document.getElementById(id);
+      if (!box) return;
+      box.textContent = "";
+      box.setAttribute("aria-busy", "true");
+      var i;
+      for (i = 0; i < 3; i += 1) box.appendChild(skeletonCard());
+    });
+    var asof = document.getElementById("asof");
+    if (asof) asof.textContent = "목록을 불러오는 중입니다.";
+  }
+
+  function showLoadError(message) {
+    ["candidates", "applications"].forEach(function (id) {
+      var box = document.getElementById(id);
+      if (!box) return;
+      box.removeAttribute("aria-busy");
+      box.textContent = "";
+    });
+    var box = document.getElementById("candidates");
+    if (box) box.appendChild(el("p", "empty", message));
+  }
+
   function showList(id, rows, builder, emptyText) {
     shown[id] = 0;
     queues[id] = { rows: rows, builder: builder, emptyText: emptyText };
@@ -546,19 +969,26 @@
     });
   }
 
-  function paintDecisionTabs(character, platform, type, map) {
+  function matchesApp(row, character, platform, type, query, map) {
+    if (character && row["캐릭터"] !== character) return false;
+    if (platform && row["플랫폼"] !== platform) return false;
+    if (type && resolvedType(row, map) !== type) return false;
+    return queryMatch(row, query);
+  }
+
+  function paintDecisionTabs(groups, character, platform, type, query, map) {
     document.querySelectorAll("#decisionTabs .tab").forEach(function (tab) {
       var value = tab.getAttribute("data-decision");
       var label = tab.getAttribute("data-label") || value;
       var total;
       if (value === "선정" || value === "리뷰완료") {
         total = count(state.applications, function (row) {
-          if (!matchesApp(row, character, platform, type, map)) return false;
+          if (!matchesApp(row, character, platform, type, query, map)) return false;
           return value === "선정" ? isSelected(row) : isReviewDone(row);
         });
       } else {
-        total = count(state.campaigns, function (row) {
-          return matches(row, character, platform, type, value);
+        total = count(groups, function (group) {
+          return groupHits(group, character, platform, type, value, query, false);
         });
       }
       tab.textContent = label + " " + total;
@@ -566,35 +996,43 @@
   }
 
   function render() {
+    ["candidates", "applications"].forEach(function (id) {
+      var box = document.getElementById(id);
+      if (box) box.removeAttribute("aria-busy");
+    });
+    indexApps();
     renderStats();
     if (watcher) watcher.disconnect();
     var character = document.getElementById("filterCharacter").value;
     var platform = document.getElementById("filterPlatform").value;
     var type = document.getElementById("filterType").value;
+    var query = currentQuery();
     var map = campaignMap();
-    paintDecisionTabs(character, platform, type, map);
+    var groups = buildGroups(state.campaigns);
+    paintDecisionTabs(groups, character, platform, type, query, map);
     var heading = document.getElementById("candidateHeading");
     if (decisionTab === "선정" || decisionTab === "리뷰완료") {
       heading.textContent = decisionTab === "선정" ? "선정된 리스트" : "리뷰완료";
       var picked = sortedApplications(state.applications.filter(function (row) {
-        if (!matchesApp(row, character, platform, type, map)) return false;
+        if (!matchesApp(row, character, platform, type, query, map)) return false;
         return decisionTab === "선정" ? isSelected(row) : isReviewDone(row);
       }));
       var emptyPicked = decisionTab === "선정" ? "선정된 신청이 없습니다." : "리뷰를 마친 신청이 없습니다.";
       showList("candidates", picked, applicationCard, emptyPicked);
     } else {
-      heading.textContent = "후보";
-      var campaigns = sortedCampaigns(state.campaigns.filter(function (row) {
-        return shownCampaign(row, character, platform, type, decisionTab);
+      heading.textContent = decisionTab === "신청전" ? "신청 전" : "후보";
+      var visible = sortedGroups(groups.filter(function (group) {
+        return groupHits(group, character, platform, type, decisionTab, query, true);
       }));
-      showList("candidates", campaigns, campaignCard, state.campaigns.length ? "조건에 맞는 후보가 없습니다." : "아직 후보가 없습니다.");
+      var emptyText = decisionTab === "신청전" ? "수락 후 아직 신청하지 않은 캠페인이 없습니다." : (state.campaigns.length ? "조건에 맞는 후보가 없습니다." : "아직 후보가 없습니다.");
+      showList("candidates", visible, campaignCard, emptyText);
     }
+    var appCharacter = document.getElementById("filterAppCharacter").value;
+    var status = document.getElementById("filterStatus").value;
     var apps = state.applications.filter(function (row) {
-      var appCharacter = document.getElementById("filterAppCharacter").value;
-      var status = document.getElementById("filterStatus").value;
       if (appCharacter && row["캐릭터"] !== appCharacter) return false;
       if (status && row["상태"] !== status) return false;
-      return true;
+      return queryMatch(row, query);
     });
     showList("applications", apps, applicationCard, "조건에 맞는 신청이 없습니다.");
     say(state.warnings.join(" "));
@@ -603,6 +1041,7 @@
   function load(refresh) {
     var button = document.getElementById("refresh");
     button.disabled = true;
+    showSkeletons();
     fetch("api/campaigns.php" + (refresh ? "?refresh=1" : ""), {
       credentials: "same-origin",
       headers: { "Accept": "application/json" },
@@ -618,7 +1057,9 @@
     }).then(function (result) {
       if (!result) return;
       if (!result.ok || !result.data || !result.data.ok) {
-        say((result.data && result.data.error) || "목록을 불러오지 못했습니다.");
+        var message = (result.data && result.data.error) || "목록을 불러오지 못했습니다.";
+        say(message);
+        showLoadError(message);
         return;
       }
       state.campaigns = result.data.campaigns || [];
@@ -626,18 +1067,22 @@
       state.warnings = result.data.warnings || [];
       state.fetchedAt = result.data.fetchedAt || "";
       fillPlatforms();
+      fillTypes();
+      restoreSelect("filterPlatform", "platform");
+      restoreSelect("filterType", "type");
       render();
     }).catch(function () {
       document.getElementById("asof").textContent = "불러오지 못했습니다.";
       say("목록을 불러오지 못했습니다.");
+      showLoadError("목록을 불러오지 못했습니다.");
     }).then(function () {
       button.disabled = false;
     });
   }
 
-  function cardsByKey(key) {
+  function chipsByKey(key) {
     var found = [];
-    var nodes = document.querySelectorAll("#candidates [data-key]");
+    var nodes = document.querySelectorAll("#candidates button.accept[data-key]");
     var i;
     for (i = 0; i < nodes.length; i += 1) {
       if (nodes[i].getAttribute("data-key") === key) found.push(nodes[i]);
@@ -646,13 +1091,28 @@
   }
 
   function paintChrome() {
+    var character = document.getElementById("filterCharacter").value;
+    var platform = document.getElementById("filterPlatform").value;
+    var type = document.getElementById("filterType").value;
     renderStats();
-    paintDecisionTabs(
-      document.getElementById("filterCharacter").value,
-      document.getElementById("filterPlatform").value,
-      document.getElementById("filterType").value,
-      campaignMap()
-    );
+    paintDecisionTabs(buildGroups(state.campaigns), character, platform, type, currentQuery(), campaignMap());
+  }
+
+  function paintCard(card, group) {
+    var summary = card.querySelector(".summary-row");
+    if (summary) summary.parentNode.replaceChild(summaryRow(group), summary);
+    var open = false;
+    group.members.forEach(function (row) {
+      if (row["결정"] === "") open = true;
+    });
+    card.classList.toggle("is-late", open && group.past);
+    var lines = card.querySelector(".status-lines");
+    var next = statusBlock(group);
+    if (lines) lines.parentNode.replaceChild(next, lines);
+    else card.querySelector(".card-body").appendChild(next);
+    var dock = card.querySelector(".decision-dock");
+    if (dock) dock.parentNode.replaceChild(decisionDock(group), dock);
+    else card.querySelector(".card-body").appendChild(decisionDock(group));
   }
 
   function syncDecisionCard(key) {
@@ -660,28 +1120,34 @@
     state.campaigns.forEach(function (item) {
       if (item.key === key) row = item;
     });
-    if (!row || row["중복"]) return;
-    cardsByKey(key).forEach(function (card) {
-      card.classList.toggle("is-late", row["결정"] === "" && row["마감지남"]);
-      var badge = card.querySelector(".meta .badge");
-      if (badge) {
-        badge.className = badgeClass(row["결정"]);
-        badge.textContent = decisionLabel(row["결정"]);
-      }
-      var actions = card.querySelector(".actions");
-      if (actions) actions.parentNode.replaceChild(decisionActions(row), actions);
+    if (!row) return false;
+    var group = groupsById[facts.groupId(row.key, row["캐릭터"])];
+    if (!group) return false;
+    finishGroup(group);
+    var chips = chipsByKey(key);
+    if (!chips.length) return false;
+    var seen = [];
+    chips.forEach(function (chip) {
+      var card = chip.closest(".card");
+      if (!card || seen.indexOf(card) !== -1) return;
+      seen.push(card);
+      paintCard(card, group);
     });
+    return true;
   }
 
-  function sendDecision(key, decision) {
-    if (busy[key]) return;
+  function sendDecision(key, decision, done) {
+    if (busy[key]) {
+      if (done) done(false);
+      return;
+    }
     busy[key] = true;
     var locked = [];
-    cardsByKey(key).forEach(function (card) {
-      card.querySelectorAll(".actions .btn").forEach(function (button) {
-        button.disabled = true;
-        locked.push(button);
-      });
+    chipsByKey(key).forEach(function (button) {
+      button.disabled = true;
+      button.classList.add("is-loading");
+      button.setAttribute("aria-busy", "true");
+      locked.push(button);
     });
     fetch("api/decision.php", {
       method: "POST",
@@ -704,8 +1170,13 @@
       if (!result) return;
       if (!result.ok || !result.data || !result.data.ok) {
         busy[key] = false;
-        locked.forEach(function (button) { button.disabled = false; });
+        locked.forEach(function (button) {
+          button.disabled = false;
+          button.classList.remove("is-loading");
+          button.removeAttribute("aria-busy");
+        });
         say((result.data && result.data.error) || "결정을 저장하지 못했습니다.");
+        if (done) done(false);
         return;
       }
       state.campaigns.forEach(function (row) {
@@ -716,21 +1187,40 @@
       });
       held[key] = true;
       busy[key] = false;
-      syncDecisionCard(key);
-      paintChrome();
-      say(state.warnings.join(" "));
+      if (!syncDecisionCard(key)) render();
+      else paintChrome();
+      if (done) done(true);
+      else say(state.warnings.join(" "));
     }).catch(function () {
       busy[key] = false;
-      locked.forEach(function (button) { button.disabled = false; });
+      locked.forEach(function (button) {
+        button.disabled = false;
+        button.classList.remove("is-loading");
+        button.removeAttribute("aria-busy");
+      });
       say("결정을 저장하지 못했습니다.");
+      if (done) done(false);
     });
   }
 
   fields.forEach(function (pair) {
-    document.getElementById(pair[0]).addEventListener("change", function () {
+    var node = document.getElementById(pair[0]);
+    if (!node) return;
+    node.addEventListener("change", function () {
       saveFilters();
       render();
     });
+  });
+  document.getElementById("filterQuery").addEventListener("input", function () {
+    clearTimeout(queryTimer);
+    queryTimer = setTimeout(function () {
+      saveFilters();
+      render();
+    }, 120);
+  });
+  document.getElementById("showLate").addEventListener("change", function () {
+    saveFilters();
+    render();
   });
   document.getElementById("refresh").addEventListener("click", function () {
     held = {};

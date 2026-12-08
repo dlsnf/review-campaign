@@ -17,6 +17,18 @@ function review_options($values) {
     }
     return $html;
 }
+
+function review_skeletons($count) {
+    $html = "";
+    for ($i = 0; $i < $count; $i++) {
+        $html .= "<article class=\"card is-skeleton\" aria-hidden=\"true\">"
+            . "<div class=\"card-body\">"
+            . "<div class=\"sk-row\"><div class=\"sk sk-line\"></div><div class=\"sk sk-chip\"></div></div>"
+            . "<div class=\"sk sk-title\"></div><div class=\"sk sk-block\"></div>"
+            . "</div></article>";
+    }
+    return $html;
+}
 ?>
 <!DOCTYPE html>
 <html lang="ko">
@@ -49,7 +61,6 @@ function review_options($values) {
         </div>
       </div>
       <p class="asof" id="asof">목록을 불러오는 중입니다.</p>
-      <div class="metrics" id="metrics"></div>
       <p class="character-line" id="characterLine"></p>
     </div>
   </header>
@@ -61,6 +72,7 @@ function review_options($values) {
         <div class="tabs" id="decisionTabs" role="tablist" aria-label="결정">
           <button type="button" class="tab is-on" role="tab" data-decision="미결정" data-label="미결정" aria-selected="true" aria-controls="candidates">미결정</button>
           <button type="button" class="tab" role="tab" data-decision="수락" data-label="수락" aria-selected="false" aria-controls="candidates">수락</button>
+          <button type="button" class="tab" role="tab" data-decision="신청전" data-label="신청 전" aria-selected="false" aria-controls="candidates">신청 전</button>
           <button type="button" class="tab" role="tab" data-decision="거절" data-label="거절" aria-selected="false" aria-controls="candidates">거절</button>
           <button type="button" class="tab" role="tab" data-decision="전체" data-label="전체" aria-selected="false" aria-controls="candidates">전체</button>
           <button type="button" class="tab" role="tab" data-decision="선정" data-label="선정된 리스트" aria-selected="false" aria-controls="candidates">선정된 리스트</button>
@@ -71,9 +83,11 @@ function review_options($values) {
           <label>플랫폼 <select id="filterPlatform"><option value="">전체</option></select></label>
           <label>유형 <select id="filterType"><option value="">전체</option><?php echo review_options(review_types()); ?></select></label>
           <label>정렬 <select id="sortCampaign"><option value="deadline">모집마감 임박</option><option value="collected">수집일 최신</option><option value="title">제목</option></select></label>
+          <label>검색 <input id="filterQuery" type="search" placeholder="제목·플랫폼" autocomplete="off" enterkeyhint="search"></label>
+          <label class="check" id="showLateWrap"><input type="checkbox" id="showLate" checked> 마감 지난 것도 보기</label>
         </div>
       </div>
-      <div id="candidates" class="cards"></div>
+      <div id="candidates" class="cards" aria-busy="true"><?php echo review_skeletons(3); ?></div>
     </section>
     <section class="panel" aria-labelledby="applicationHeading">
       <div class="section-head">
@@ -83,9 +97,10 @@ function review_options($values) {
           <label>상태 <select id="filterStatus"><option value="">전체</option><?php echo review_options(review_statuses()); ?></select></label>
         </div>
       </div>
-      <div id="applications" class="cards"></div>
+      <div id="applications" class="cards" aria-busy="true"><?php echo review_skeletons(3); ?></div>
     </section>
   </main>
+  <script src="js/facts.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

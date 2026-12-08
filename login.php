@@ -45,7 +45,7 @@ $message = isset($messages[$code]) ? $messages[$code] : "";
     <section class="login-hero">
       <div>
         <p class="eyebrow">REVIEW</p>
-        <h1>후보를 보고, 수락과 거절만 고릅니다.</h1>
+        <h1>후보를 보고 수락합니다. 다시 누르면 취소됩니다.</h1>
       </div>
       <p>신청은 봇이 합니다. 이 화면은 시트의 결정만 바꿉니다.</p>
     </section>

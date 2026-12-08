@@ -44,8 +44,12 @@ check("http photo blocked", review_safe_url("http://example.com/a.jpg", true) ==
 check("javascript blocked", review_safe_url("javascript:alert(1)", false) === "");
 check("private blocked", review_safe_url("https://127.0.0.1/a", true) === "");
 check("http link", review_safe_url("http://example.com/campaign", false) !== "");
-check("path inside", review_path_inside("C:/Users/dlsnf/Desktop/review/secret.json", "C:/Users/dlsnf/Desktop/review") === true);
-check("path outside", review_path_inside("C:/etc/review-sa.json", "C:/Users/dlsnf/Desktop/review") === false);
+check("path inside", review_path_inside("C:/app/review/secret.json", "C:/app/review") === true);
+check("path outside", review_path_inside("C:/etc/review-sa.json", "C:/app/review") === false);
+check("sa inside web", review_path_inside("/var/www/review/review-sa.json", "/var/www/review") === true);
+check("sa outside web", review_path_inside("/etc/review-sa.json", "/var/www/review") === false);
+check("gzip accept", review_accepts_gzip("gzip, deflate, br") === true);
+check("gzip identity", review_accepts_gzip("identity") === false);
 
 $oauth = review_parse_oauth_client(array("web" => array(
     "client_id" => "abc.apps.googleusercontent.com",
