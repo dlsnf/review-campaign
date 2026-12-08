@@ -102,6 +102,19 @@ check("penalty guide stays", facts.classifyCondition("리뷰 미제출 시 패�
 check("draft done guide stays", facts.classifyCondition("원고 입력 완료 후 캡처 · 사진 3장") === "guide");
 check("site error in guide stays", facts.classifyCondition("사이트 오류 시 사진 5장") === "guide");
 
+var stylecMemo = "선정 목록: 구매평 등록(12/5) · 인증 제출·검수중(12/24 승인 예정)";
+check("stylec keep is review done", facts.isReviewDone({ "상태": "승인", "메모": stylecMemo }) === true);
+check("purchase registered", facts.isReviewDone({ "상태": "승인", "메모": "구매평 등록" }) === true);
+check("cert submitted", facts.isReviewDone({ "상태": "승인", "메모": "인증 제출" }) === true);
+check("submit done", facts.isReviewDone({ "상태": "승인", "메모": "제출 완료" }) === true);
+check("under review", facts.isReviewDone({ "상태": "승인", "메모": "검수중" }) === true);
+check("payout waiting", facts.isReviewDone({ "상태": "승인", "메모": "지급 대기" }) === true);
+check("review registered", facts.isReviewDone({ "상태": "승인", "메모": "리뷰 등록" }) === true);
+check("spaced review done stays", facts.isReviewDone({ "상태": "승인", "메모": "리뷰 완료" }) === true);
+check("status review done stays", facts.isReviewDone({ "상태": "리뷰완료", "메모": "" }) === true);
+check("plain approval stays open", facts.isReviewDone({ "상태": "승인", "메모": "선정 목록" }) === false);
+check("draft input is not submit done", facts.isReviewDone({ "상태": "승인", "메모": "원고 입력 완료" }) === false);
+
 if (failed > 0) {
   console.log(failed + " failed");
   process.exit(1);

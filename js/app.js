@@ -173,10 +173,7 @@
   }
 
   function isReviewDone(row) {
-    var status = String(row["상태"] || "").replace(/\s+/g, "");
-    if (status === "리뷰완료" || status === "등록완료" || status === "발행완료") return true;
-    var memo = String(row["메모"] || "");
-    return memo.indexOf("리뷰완료") !== -1 || memo.indexOf("리뷰 완료") !== -1 || memo.indexOf("등록완료") !== -1 || memo.indexOf("등록 완료") !== -1 || memo.indexOf("발행완료") !== -1 || memo.indexOf("발행 완료") !== -1;
+    return facts.isReviewDone(row);
   }
 
   function isSelected(row) {
