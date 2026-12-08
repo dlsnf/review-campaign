@@ -114,6 +114,13 @@ check("spaced review done stays", facts.isReviewDone({ "상태": "승인", "메�
 check("status review done stays", facts.isReviewDone({ "상태": "리뷰완료", "메모": "" }) === true);
 check("plain approval stays open", facts.isReviewDone({ "상태": "승인", "메모": "선정 목록" }) === false);
 check("draft input is not submit done", facts.isReviewDone({ "상태": "승인", "메모": "원고 입력 완료" }) === false);
+check("stylec register date skips later check", facts.registeredStamp({ "상태": "승인", "메모": stylecMemo, "상태확인일": "2026-12-07" }, "2026-12-08") === "2026-12-05");
+check("register falls back to status date", facts.registeredStamp({ "메모": "구매평 등록", "상태확인일": "2026-12-03" }, "2026-12-08") === "2026-12-03");
+check("register keeps iso beside phrase", facts.registeredStamp({ "메모": "등록완료 2026-11-02", "상태확인일": "2026-12-01" }, "2026-12-08") === "2026-11-02");
+check("december register before january check", facts.registeredStamp({ "메모": "리뷰 등록(12/20)", "상태확인일": "2026-01-04" }, "2026-01-10") === "2025-12-20");
+check("selected prefers status date", facts.selectedStamp({ "상태확인일": "2026-12-07", "신청일시": "2026-12-01 09:00" }) === "2026-12-07");
+check("selected falls back to applied time", facts.selectedStamp({ "신청일시": "2026-12-01 09:30" }) === "2026-12-01T09:30");
+check("selected empty stays empty", facts.selectedStamp({}) === "");
 
 if (failed > 0) {
   console.log(failed + " failed");

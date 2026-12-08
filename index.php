@@ -48,11 +48,12 @@ function review_skeletons($count) {
     <div class="wrap topbar-inner">
       <div class="brand-row">
         <div class="brand">
-          <p class="eyebrow">REVIEW</p>
           <h1>리뷰체험단</h1>
         </div>
-        <p class="who"><?php echo review_h($email); ?></p>
         <div class="top-actions">
+          <button type="button" class="filter-toggle" id="moreTabsToggle" aria-expanded="false" aria-controls="moreTabs" aria-label="필터">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/><circle cx="8" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>
+          </button>
           <button type="button" class="btn" id="refresh">새로고침</button>
           <form method="post" action="logout.php">
             <input type="hidden" name="csrf" value="<?php echo review_h($csrf); ?>">
@@ -60,8 +61,38 @@ function review_skeletons($count) {
           </form>
         </div>
       </div>
-      <p class="asof" id="asof">목록을 불러오는 중입니다.</p>
+      <p class="meta-line">
+        <span class="who"><?php echo review_h($email); ?></span>
+        <span class="asof" id="asof">목록을 불러오는 중입니다.</span>
+      </p>
       <p class="character-line" id="characterLine"></p>
+      <div class="tabs" id="decisionTabs" role="tablist" aria-label="결정">
+        <div class="tabbar-main">
+          <button type="button" class="tab is-on" role="tab" data-decision="미결정" data-label="미결정" aria-selected="true" aria-controls="candidates">미결정</button>
+          <button type="button" class="tab" role="tab" data-decision="선정" data-label="선정된 리스트" aria-selected="false" aria-controls="candidates">선정된 리스트</button>
+          <button type="button" class="tab" role="tab" data-decision="리뷰완료" data-label="리뷰완료" aria-selected="false" aria-controls="candidates">리뷰완료</button>
+        </div>
+        <div class="filter-panel" id="moreTabs" hidden>
+          <div class="tabs more-tabs">
+            <button type="button" class="tab" role="tab" data-decision="수락" data-label="수락" aria-selected="false" aria-controls="candidates">수락</button>
+            <button type="button" class="tab" role="tab" data-decision="신청전" data-label="신청 전" aria-selected="false" aria-controls="candidates">신청 전</button>
+            <button type="button" class="tab" role="tab" data-decision="거절" data-label="거절" aria-selected="false" aria-controls="candidates">거절</button>
+            <button type="button" class="tab" role="tab" data-decision="전체" data-label="전체" aria-selected="false" aria-controls="candidates">전체</button>
+          </div>
+          <div class="tabs" id="genderTabs" role="tablist" aria-label="성별">
+            <button type="button" class="tab is-on" role="tab" data-gender="" aria-selected="true">전체</button>
+            <button type="button" class="tab" role="tab" data-gender="남" aria-selected="false">남</button>
+            <button type="button" class="tab" role="tab" data-gender="여" aria-selected="false">여</button>
+          </div>
+          <div class="filters">
+            <label>플랫폼 <select id="filterPlatform"><option value="">전체</option></select></label>
+            <label>유형 <select id="filterType"><option value="">전체</option><?php echo review_options(review_types()); ?></select></label>
+            <label>정렬 <select id="sortCampaign"><option value="collected" selected>수집일 최신</option><option value="deadline">모집마감 임박</option><option value="title">제목</option><option value="picked">선정 최신</option><option value="registered">등록 최신</option></select></label>
+            <label>검색 <input id="filterQuery" type="search" placeholder="제목·플랫폼" autocomplete="off" enterkeyhint="search"></label>
+            <label class="check" id="showLateWrap"><input type="checkbox" id="showLate"> 마감 지난 것도 보기</label>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
   <main class="wrap">
@@ -69,31 +100,10 @@ function review_skeletons($count) {
     <section class="panel" aria-labelledby="candidateHeading">
       <div class="section-head">
         <h2 id="candidateHeading">후보</h2>
-        <div class="tabs" id="decisionTabs" role="tablist" aria-label="결정">
-          <button type="button" class="tab is-on" role="tab" data-decision="미결정" data-label="미결정" aria-selected="true" aria-controls="candidates">미결정</button>
-          <button type="button" class="tab" role="tab" data-decision="수락" data-label="수락" aria-selected="false" aria-controls="candidates">수락</button>
-          <button type="button" class="tab" role="tab" data-decision="신청전" data-label="신청 전" aria-selected="false" aria-controls="candidates">신청 전</button>
-          <button type="button" class="tab" role="tab" data-decision="거절" data-label="거절" aria-selected="false" aria-controls="candidates">거절</button>
-          <button type="button" class="tab" role="tab" data-decision="전체" data-label="전체" aria-selected="false" aria-controls="candidates">전체</button>
-          <button type="button" class="tab" role="tab" data-decision="선정" data-label="선정된 리스트" aria-selected="false" aria-controls="candidates">선정된 리스트</button>
-          <button type="button" class="tab" role="tab" data-decision="리뷰완료" data-label="리뷰완료" aria-selected="false" aria-controls="candidates">리뷰완료</button>
-        </div>
-        <div class="tabs" id="genderTabs" role="tablist" aria-label="성별">
-          <button type="button" class="tab is-on" role="tab" data-gender="" aria-selected="true">전체</button>
-          <button type="button" class="tab" role="tab" data-gender="남" aria-selected="false">남</button>
-          <button type="button" class="tab" role="tab" data-gender="여" aria-selected="false">여</button>
-        </div>
-        <div class="filters">
-          <label>플랫폼 <select id="filterPlatform"><option value="">전체</option></select></label>
-          <label>유형 <select id="filterType"><option value="">전체</option><?php echo review_options(review_types()); ?></select></label>
-          <label>정렬 <select id="sortCampaign"><option value="deadline">모집마감 임박</option><option value="collected">수집일 최신</option><option value="title">제목</option></select></label>
-          <label>검색 <input id="filterQuery" type="search" placeholder="제목·플랫폼" autocomplete="off" enterkeyhint="search"></label>
-          <label class="check" id="showLateWrap"><input type="checkbox" id="showLate" checked> 마감 지난 것도 보기</label>
-        </div>
       </div>
       <div id="candidates" class="cards" aria-busy="true"><?php echo review_skeletons(3); ?></div>
     </section>
-    <section class="panel" aria-labelledby="applicationHeading">
+    <section class="panel" aria-labelledby="applicationHeading" hidden>
       <div class="section-head">
         <h2 id="applicationHeading">신청 현황</h2>
         <div class="tabs" id="appGenderTabs" role="tablist" aria-label="신청 성별">

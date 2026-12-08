@@ -33,10 +33,10 @@
   var fields = [
     ["filterPlatform", "platform"],
     ["filterType", "type"],
-    ["sortCampaign", "sort"],
     ["filterStatus", "status"],
     ["filterQuery", "query"]
   ];
+  var sortModes = { collected: 1, deadline: 1, title: 1, picked: 1, registered: 1 };
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -44,6 +44,210 @@
     if (text != null) node.textContent = text;
     return node;
   }
+
+  // 터치 기기에서 맨 위를 아래로 당겼다 놓으면 페이지를 다시 연다.
+  // 아이콘은 화면 밖에서 반 바퀴 돌아 있고, 끝까지 내리면 한 바퀴 반을 더 돌아 정방향이 된다.
+  // 기준 전에는 당긴 만큼 나타났다가 올리면 사라진다. 기준을 넘으면 불투명하다.
+  // 기준을 넘겨 놓으면 그 자리에서 계속 돌고, 0.5초 뒤에 페이지를 다시 연다.
+  function bindPullRefresh() {
+    if (document.body.getAttribute("data-pull-refresh")) return;
+    var coarse = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    var touchDesktop = navigator.maxTouchPoints > 0 && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    if (!coarse && !touchDesktop) return;
+    document.documentElement.classList.add("can-pull-refresh");
+    document.body.setAttribute("data-pull-refresh", "1");
+    var pill = el("p", "pull-refresh-pill");
+    pill.innerHTML = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M21 12a9 9 0 1 1-2.64-6.36\"/><path d=\"M21 3v6h-6\"/></svg>";
+    var pullHost = el("div", "pull-refresh");
+    pullHost.setAttribute("aria-hidden", "true");
+    pullHost.appendChild(pill);
+    document.body.appendChild(pullHost);
+    var startY = 0;
+    var startX = 0;
+    var tracking = false;
+    var owned = false;
+    var paging = false;
+    var raw = 0;
+    var fired = false;
+    var queued = false;
+    var paintGen = 0;
+    var spinAnim = null;
+    var FIRE = 76;
+    var MAX = 140;
+    var view = { distance: 0, ready: false, angle: 0, opacity: 0, snap: false };
+
+    function scrolledTop() {
+      var root = document.scrollingElement || document.documentElement;
+      var y = window.scrollY || 0;
+      var top = root && root.scrollTop || 0;
+      return Math.max(y, top) <= 1;
+    }
+
+    function verticalScroller(node) {
+      while (node && node !== document.body && node !== document.documentElement) {
+        if (node.scrollHeight > node.clientHeight + 1) {
+          var oy = window.getComputedStyle(node).overflowY;
+          if (oy === "auto" || oy === "scroll" || oy === "overlay") return node;
+        }
+        node = node.parentElement;
+      }
+      return null;
+    }
+
+    function pullAngle(distance) {
+      var span = Math.min(Math.max(distance, 0), MAX) / MAX * 540;
+      return Math.round((180 + span) * 10) / 10;
+    }
+
+    function pullOpacity(dy) {
+      if (dy >= FIRE) return 1;
+      if (dy <= 0) return 0;
+      return Math.round(dy / FIRE * 100) / 100;
+    }
+
+    function pullDistance(dy) {
+      return Math.min(MAX, Math.round(dy * 12) / 10);
+    }
+
+    function place(distance, angle) {
+      return "translate3d(0, calc(-100% - 16px + " + distance + "px), 0) rotate(" + angle + "deg)";
+    }
+
+    function paintPull() {
+      queued = false;
+      pullHost.classList.toggle("is-snap", view.snap);
+      pullHost.classList.toggle("is-ready", view.ready);
+      if (view.distance > 0) {
+        pill.style.transform = place(view.distance, view.angle);
+        pill.style.opacity = String(view.opacity);
+      } else {
+        pill.style.transform = "";
+        pill.style.opacity = "0";
+      }
+    }
+
+    function schedulePull() {
+      if (queued) return;
+      queued = true;
+      var gen = paintGen;
+      requestAnimationFrame(function () {
+        if (gen !== paintGen) return;
+        paintPull();
+      });
+    }
+
+    function resetPull() {
+      tracking = false;
+      raw = 0;
+      view.distance = 0;
+      view.ready = false;
+      view.angle = 0;
+      view.opacity = 0;
+      view.snap = true;
+      if (spinAnim) {
+        spinAnim.cancel();
+        spinAnim = null;
+      }
+      paintPull();
+    }
+
+    function spinInPlace() {
+      paintGen += 1;
+      queued = false;
+      var from = place(view.distance, view.angle);
+      var to = place(view.distance, view.angle + 360);
+      pill.style.opacity = "1";
+      pill.style.transform = from;
+      spinAnim = pill.animate([
+        { transform: from, opacity: 1 },
+        { transform: to, opacity: 1 }
+      ], { duration: 750, iterations: Infinity, easing: "linear" });
+    }
+
+    function followFinger(dy) {
+      if (dy > 0) {
+        if (paging) {
+          paging = false;
+          window.scrollTo(0, 0);
+        }
+        raw = dy;
+        view.distance = pullDistance(dy);
+        view.ready = dy >= FIRE;
+        view.angle = pullAngle(view.distance);
+        view.opacity = pullOpacity(dy);
+        view.snap = false;
+        schedulePull();
+        return;
+      }
+      paging = true;
+      raw = dy;
+      view.distance = 0;
+      view.ready = false;
+      view.angle = 0;
+      view.opacity = 0;
+      view.snap = false;
+      schedulePull();
+      window.scrollTo(0, -dy);
+    }
+
+    document.addEventListener("touchstart", function (event) {
+      if (fired || event.touches.length !== 1) return;
+      if (!scrolledTop()) return;
+      var scroller = verticalScroller(event.target);
+      if (scroller && scroller.scrollTop > 1) return;
+      var touch = event.touches[0];
+      startY = touch.clientY;
+      startX = touch.clientX;
+      tracking = true;
+      owned = false;
+      paging = false;
+      raw = 0;
+      view.snap = false;
+      pullHost.classList.remove("is-snap");
+    }, { passive: true });
+
+    document.addEventListener("touchmove", function (event) {
+      if (!tracking || fired || event.touches.length !== 1) return;
+      var touch = event.touches[0];
+      var dy = touch.clientY - startY;
+      var dx = touch.clientX - startX;
+      if (!owned && dy > 0 && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12) {
+        tracking = false;
+        return;
+      }
+      // 아래로 당기는 첫 이동부터 기본 동작을 막는다.
+      // 8px 뒤에 막으면 Chromium은 그 전에 제스처를 스크롤로 확정하고, 이후 preventDefault가 무시된다.
+      var pullingDown = dy > 0 && Math.abs(dy) >= Math.abs(dx);
+      if (pullingDown && event.cancelable) event.preventDefault();
+      if (!owned && dy < 8) return;
+      if (!pullingDown && event.cancelable) event.preventDefault();
+      owned = true;
+      followFinger(dy);
+    }, { passive: false });
+
+    document.addEventListener("touchend", function () {
+      if (!tracking || fired) return;
+      var ready = raw >= FIRE;
+      tracking = false;
+      if (!ready) {
+        resetPull();
+        return;
+      }
+      fired = true;
+      view.ready = true;
+      view.opacity = 1;
+      view.snap = false;
+      paintPull();
+      spinInPlace();
+      setTimeout(function () { location.reload(); }, 500);
+    });
+
+    document.addEventListener("touchcancel", function () {
+      if (!fired) resetPull();
+    });
+  }
+
+  bindPullRefresh();
 
   function say(message) {
     var banner = document.getElementById("banner");
@@ -77,6 +281,27 @@
     if (node && typeof saved[key] === "string") node.value = saved[key];
   }
 
+  function sortBucket(tab) {
+    if (tab === "선정") return "picked";
+    if (tab === "리뷰완료") return "registered";
+    return "campaign";
+  }
+
+  function defaultSort(tab) {
+    var bucket = sortBucket(tab);
+    return bucket === "campaign" ? "collected" : bucket;
+  }
+
+  function applySortForTab(tab) {
+    var node = document.getElementById("sortCampaign");
+    if (!node) return;
+    var saved = savedFilters();
+    var sorts = saved.sorts && typeof saved.sorts === "object" ? saved.sorts : {};
+    var mode = sorts[sortBucket(tab)];
+    if (!sortModes[mode]) mode = defaultSort(tab);
+    node.value = mode;
+  }
+
   function loadFilters() {
     var saved = savedFilters();
     fields.forEach(function (pair) {
@@ -88,9 +313,10 @@
     if (saved.gender === "남" || saved.gender === "여") genderTab = saved.gender;
     if (saved.appGender === "남" || saved.appGender === "여") appGenderTab = saved.appGender;
     var late = document.getElementById("showLate");
-    if (late) late.checked = saved.showLate !== false;
+    if (late) late.checked = saved.showLate === true;
     setDecisionTab(decisionTab);
     paintGenderTabs();
+    applySortForTab(decisionTab);
   }
 
   function saveFilters() {
@@ -99,6 +325,16 @@
       var node = document.getElementById(pair[0]);
       saved[pair[1]] = node ? node.value : "";
     });
+    var previous = savedFilters();
+    var sorts = {};
+    if (previous.sorts && typeof previous.sorts === "object") {
+      Object.keys(previous.sorts).forEach(function (key) {
+        if (sortModes[previous.sorts[key]]) sorts[key] = previous.sorts[key];
+      });
+    }
+    var sortNode = document.getElementById("sortCampaign");
+    if (sortNode && sortModes[sortNode.value]) sorts[sortBucket(decisionTab)] = sortNode.value;
+    saved.sorts = sorts;
     saved.decision = decisionTab;
     saved.gender = genderTab;
     saved.appGender = appGenderTab;
@@ -109,13 +345,28 @@
 
   function setDecisionTab(value) {
     decisionTab = value;
-    document.querySelectorAll("#decisionTabs .tab").forEach(function (tab) {
+    document.querySelectorAll("#decisionTabs .tab[data-decision]").forEach(function (tab) {
       var on = tab.getAttribute("data-decision") === value;
       tab.classList.toggle("is-on", on);
       tab.setAttribute("aria-selected", on ? "true" : "false");
     });
     var wrap = document.getElementById("showLateWrap");
     if (wrap) wrap.hidden = value !== "미결정";
+    syncFilterToggle();
+  }
+
+  function syncFilterToggle() {
+    var toggle = document.getElementById("moreTabsToggle");
+    var more = document.getElementById("moreTabs");
+    if (!toggle || !more) return;
+    var active = more.querySelector(".tab[data-decision].is-on");
+    var platform = document.getElementById("filterPlatform");
+    var type = document.getElementById("filterType");
+    var query = document.getElementById("filterQuery");
+    var late = document.getElementById("showLate");
+    var extra = genderTab === "남" || genderTab === "여" || !!(platform && platform.value) || !!(type && type.value) || !!(query && query.value.trim()) || !!(late && late.checked);
+    toggle.classList.toggle("is-on", !!active || extra);
+    toggle.setAttribute("aria-label", active ? active.textContent : "필터");
   }
 
   function paintGenderTabs() {
@@ -450,19 +701,34 @@
     for (i = 0; i < group.members.length; i += 1) {
       var row = group.members[i];
       if (!memberContext(row, gender, platform, type, query)) continue;
-      if (passDecision(row, decision) || (useHeld && held[row.key])) return true;
+      if (passDecision(row, decision) || (useHeld && heldOnTab(row.key, decision))) return true;
     }
     return false;
   }
 
+  function newestFirst(left, right) {
+    var a = left || "0000-00-00";
+    var b = right || "0000-00-00";
+    if (a === b) return 0;
+    return a < b ? 1 : -1;
+  }
+
+  function todayIso() {
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    } catch (error) {
+      return "";
+    }
+  }
+
   function sortedGroups(groups) {
     var mode = document.getElementById("sortCampaign").value;
+    var byCollected = mode === "collected" || mode === "picked" || mode === "registered";
     return groups.slice().sort(function (a, b) {
       if (mode === "title") return String(a.title).localeCompare(String(b.title), "ko");
-      if (mode === "collected") {
-        var ac = a.collected || "0000-00-00";
-        var bc = b.collected || "0000-00-00";
-        if (ac !== bc) return ac < bc ? 1 : -1;
+      if (byCollected) {
+        var collected = newestFirst(a.collected, b.collected);
+        if (collected) return collected;
       } else if (a.sortKey !== b.sortKey) {
         return a.sortKey < b.sortKey ? -1 : 1;
       }
@@ -750,26 +1016,33 @@
     return node;
   }
 
-  function genderControl(group, gender) {
+  function rowDecisions(groupId, gender) {
+    var accepted = [];
+    var empty = [];
+    var rejected = [];
+    genderedRows(groupId, gender).forEach(function (row) {
+      if (row["결정"] === "수락") accepted.push(row.key);
+      else if (row["결정"] === "거절") rejected.push(row.key);
+      else if (row["결정"] === "") empty.push(row.key);
+    });
+    return { accepted: accepted, empty: empty, rejected: rejected };
+  }
+
+  function genderButton(group, gender, kind) {
     var rows = genderedRows(group.id, gender);
-    if (!rows.length) {
-      return el("p", "note", gender + " · 같은 key가 여러 행이라 여기서는 결정하지 않습니다.");
-    }
-    var accepted = false;
-    var open = false;
+    var choices = rowDecisions(group.id, gender);
     var spinning = false;
     rows.forEach(function (row) {
-      if (row["결정"] === "수락") accepted = true;
-      else if (row["결정"] === "") open = true;
       if (batch[row.key] || busy[row.key]) spinning = true;
     });
-    var cancel = accepted && !open;
-    var action = cancel ? "수락 취소" : "수락";
+    var cancel = kind === "accept" ? choices.accepted.length > 0 && choices.empty.length === 0 : choices.rejected.length > 0 && choices.empty.length === 0 && choices.accepted.length === 0;
+    var action = kind === "accept" ? (cancel ? "수락 취소" : "수락") : (cancel ? "거절 취소" : "거절");
     var tone = gender === "남" ? " is-male" : " is-female";
-    var label = gender + " " + action;
-    var button = el("button", "btn accept" + tone + (cancel ? " is-on" : " btn-primary"), label);
+    var label = kind === "accept" ? gender + " " + action : action;
+    var button = el("button", "btn " + (kind === "accept" ? "accept" : "reject") + tone + (cancel ? " is-on" : kind === "accept" ? " btn-primary" : ""), label);
     button.type = "button";
     button.setAttribute("data-gender", gender);
+    button.setAttribute("data-choice", kind);
     button.setAttribute("aria-pressed", cancel ? "true" : "false");
     button.setAttribute("aria-label", label);
     if (spinning) {
@@ -779,23 +1052,24 @@
     }
     button.addEventListener("click", function () {
       if (button.disabled) return;
-      var live = genderedRows(group.id, gender);
-      var acceptKeys = [];
-      var emptyKeys = [];
-      var rejectedKeys = [];
-      live.forEach(function (row) {
-        if (row["결정"] === "수락") acceptKeys.push(row.key);
-        else if (row["결정"] === "거절") rejectedKeys.push(row.key);
-        else if (row["결정"] === "") emptyKeys.push(row.key);
-      });
+      var live = rowDecisions(group.id, gender);
       var targets = [];
-      var next = "수락";
-      if (emptyKeys.length) targets = emptyKeys.slice();
-      else if (acceptKeys.length) {
-        targets = acceptKeys;
+      var next = kind === "accept" ? "수락" : "거절";
+      if (kind === "accept") {
+        if (live.empty.length) targets = live.empty.slice();
+        else if (live.accepted.length) {
+          targets = live.accepted.slice();
+          next = "";
+        } else if (live.rejected.length && window.confirm("거절했던 건이에요. 수락할까요?")) {
+          targets = live.rejected.slice();
+        }
+      } else if (live.empty.length) {
+        targets = live.empty.slice();
+      } else if (live.rejected.length && !live.accepted.length) {
+        targets = live.rejected.slice();
         next = "";
-      } else if (rejectedKeys.length && window.confirm("거절했던 건이에요. 수락할까요?")) {
-        targets = rejectedKeys.slice();
+      } else if (live.accepted.length && window.confirm("수락했던 건이에요. 거절할까요?")) {
+        targets = live.accepted.slice();
       }
       if (!targets.length) return;
       button.disabled = true;
@@ -804,6 +1078,16 @@
       runGenderWrites(group.id, gender, targets, next);
     });
     return button;
+  }
+
+  function genderControl(group, gender) {
+    if (!genderedRows(group.id, gender).length) {
+      return el("p", "note", gender + " · 같은 key가 여러 행이라 여기서는 결정하지 않습니다.");
+    }
+    var pair = el("div", "decision-pair");
+    pair.appendChild(genderButton(group, gender, "accept"));
+    pair.appendChild(genderButton(group, gender, "reject"));
+    return pair;
   }
 
   function summaryRow(group) {
@@ -934,6 +1218,7 @@
     var written = kindNode(group.kind);
     if (written) body.appendChild(written);
     addTitle(body, group.platform, group.title);
+    body.appendChild(decisionDock(group));
     addGuideView(body, {
       offer: group.offer,
       guide: group.guide,
@@ -942,7 +1227,6 @@
     });
     if (group.announce) addLine(body, "발표일", announceText(group.announce));
     body.appendChild(statusBlock(group));
-    body.appendChild(decisionDock(group));
     card.appendChild(body);
     return card;
   }
@@ -1055,18 +1339,17 @@
 
   function sortedApplications(rows) {
     var mode = document.getElementById("sortCampaign").value;
+    var today = todayIso();
     return rows.slice().sort(function (a, b) {
-      if (mode === "title") return String(a["제목"] || a.key).localeCompare(String(b["제목"] || b.key), "ko");
-      if (mode === "collected") {
-        var ac = a["신청일시"] || "";
-        var bc = b["신청일시"] || "";
-        if (ac !== bc) return ac < bc ? 1 : -1;
-      } else {
-        var ad = a["리뷰마감일"] || "9999-99-99";
-        var bd = b["리뷰마감일"] || "9999-99-99";
-        if (ad !== bd) return ad < bd ? -1 : 1;
-      }
-      return String(a["제목"] || a.key).localeCompare(String(b["제목"] || b.key), "ko");
+      var title = String(a["제목"] || a.key).localeCompare(String(b["제목"] || b.key), "ko");
+      if (mode === "title") return title;
+      if (mode === "picked") return newestFirst(facts.selectedStamp(a), facts.selectedStamp(b)) || title;
+      if (mode === "registered") return newestFirst(facts.registeredStamp(a, today), facts.registeredStamp(b, today)) || title;
+      if (mode === "collected") return newestFirst(a["신청일시"], b["신청일시"]) || title;
+      var ad = a["리뷰마감일"] || "9999-99-99";
+      var bd = b["리뷰마감일"] || "9999-99-99";
+      if (ad !== bd) return ad < bd ? -1 : 1;
+      return title;
     });
   }
 
@@ -1078,7 +1361,7 @@
   }
 
   function paintDecisionTabs(groups, character, platform, type, query, map) {
-    document.querySelectorAll("#decisionTabs .tab").forEach(function (tab) {
+    document.querySelectorAll("#decisionTabs .tab[data-decision]").forEach(function (tab) {
       var value = tab.getAttribute("data-decision");
       var label = tab.getAttribute("data-label") || value;
       var total;
@@ -1094,6 +1377,7 @@
       }
       tab.textContent = label + " " + total;
     });
+    syncFilterToggle();
   }
 
   function render() {
@@ -1198,7 +1482,7 @@
     var j;
     for (i = 0; i < cards.length; i += 1) {
       if (cards[i].getAttribute("data-group") !== id) continue;
-      var buttons = cards[i].querySelectorAll("button.accept");
+      var buttons = cards[i].querySelectorAll("button.accept, button.reject");
       for (j = 0; j < buttons.length; j += 1) {
         if (buttons[j].getAttribute("data-gender") === gender) found.push(buttons[j]);
       }
@@ -1228,6 +1512,21 @@
     var dock = card.querySelector(".decision-dock");
     if (dock) dock.parentNode.replaceChild(decisionDock(group), dock);
     else card.querySelector(".card-body").appendChild(decisionDock(group));
+  }
+
+  function heldOnTab(key, decision) {
+    var pin = held[key];
+    if (!pin) return false;
+    if (pin === true) return true;
+    return pin === decision;
+  }
+
+  function releaseSessionHeld() {
+    var next = {};
+    Object.keys(held).forEach(function (key) {
+      if (held[key] !== true) next[key] = held[key];
+    });
+    held = next;
   }
 
   function syncDecisionCard(key) {
@@ -1299,7 +1598,7 @@
       state.applications.forEach(function (row) {
         if (row.key === key) row["결정"] = decision;
       });
-      held[key] = true;
+      held[key] = decision === "거절" ? decisionTab : true;
       busy[key] = false;
       if (!syncDecisionCard(key)) render();
       else paintChrome();
@@ -1325,6 +1624,13 @@
       render();
     });
   });
+  var sortCampaign = document.getElementById("sortCampaign");
+  if (sortCampaign) {
+    sortCampaign.addEventListener("change", function () {
+      saveFilters();
+      render();
+    });
+  }
   document.getElementById("filterQuery").addEventListener("input", function () {
     clearTimeout(queryTimer);
     queryTimer = setTimeout(function () {
@@ -1342,11 +1648,25 @@
   });
   document.getElementById("decisionTabs").addEventListener("click", function (event) {
     var tab = event.target.closest(".tab");
-    if (!tab) return;
-    held = {};
+    if (!tab || !tab.hasAttribute("data-decision")) return;
+    releaseSessionHeld();
     setDecisionTab(tab.getAttribute("data-decision"));
+    applySortForTab(decisionTab);
+    var more = document.getElementById("moreTabs");
+    if (more && !more.contains(tab)) {
+      more.hidden = true;
+      var toggle = document.getElementById("moreTabsToggle");
+      if (toggle) toggle.setAttribute("aria-expanded", "false");
+    }
     saveFilters();
     render();
+    scrollToTop();
+  });
+  document.getElementById("moreTabsToggle").addEventListener("click", function () {
+    var more = document.getElementById("moreTabs");
+    var open = more.hidden;
+    more.hidden = !open;
+    this.setAttribute("aria-expanded", open ? "true" : "false");
   });
   function bindGenderTabs(id, apply) {
     var root = document.getElementById(id);
@@ -1360,6 +1680,7 @@
       paintGenderTabs();
       saveFilters();
       render();
+      scrollToTop();
     });
   }
   bindGenderTabs("genderTabs", function (value) { genderTab = value; });

@@ -168,6 +168,88 @@
     return false;
   }
 
+  function pad2(value) {
+    var text = String(value);
+    return text.length === 1 ? "0" + text : text;
+  }
+
+  function validYmd(year, month, day) {
+    var dt = new Date(Date.UTC(year, month - 1, day));
+    return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+  }
+
+  function isoStamp(value) {
+    var text = textOf(value).trim();
+    var iso = text.match(/(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+    if (!iso) return "";
+    var year = Number(iso[1]);
+    var month = Number(iso[2]);
+    var day = Number(iso[3]);
+    if (!validYmd(year, month, day)) return "";
+    var stamp = iso[1] + "-" + iso[2] + "-" + iso[3];
+    if (!iso[4]) return stamp;
+    var hour = Number(iso[4]);
+    var minute = Number(iso[5]);
+    if (hour > 23 || minute > 59) return stamp;
+    return stamp + "T" + iso[4] + ":" + iso[5];
+  }
+
+  function slashStamp(text, year) {
+    var found = textOf(text).match(/(\d{1,2})\s*\/\s*(\d{1,2})/);
+    if (!found) return "";
+    var month = Number(found[1]);
+    var day = Number(found[2]);
+    if (year < 2000 || year > 2100 || !validYmd(year, month, day)) return "";
+    return String(year) + "-" + pad2(month) + "-" + pad2(day);
+  }
+
+  function daysAfter(later, earlier) {
+    var a = later.split("-");
+    var b = earlier.split("-");
+    var left = Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2]));
+    var right = Date.UTC(Number(b[0]), Number(b[1]) - 1, Number(b[2]));
+    return Math.round((left - right) / 86400000);
+  }
+
+  function nearDate(text, yearHint, anchor) {
+    var iso = isoStamp(text);
+    if (iso) return iso.slice(0, 10);
+    var year = Number(yearHint);
+    var slash = slashStamp(text, year);
+    if (!slash) return "";
+    if (anchor && daysAfter(slash, anchor.slice(0, 10)) > 31) {
+      var previous = slashStamp(text, year - 1);
+      if (previous) return previous;
+    }
+    return slash;
+  }
+
+  function registeredStamp(row, today) {
+    var record = row || {};
+    var memo = textOf(record["메모"]);
+    var checked = isoStamp(record["상태확인일"]).slice(0, 10);
+    var anchor = checked || textOf(today).slice(0, 10);
+    var year = anchor.slice(0, 4);
+    var phrases = ["구매평 등록", "리뷰 등록", "등록 완료", "등록완료", "발행 완료", "발행완료", "리뷰 완료", "리뷰완료"];
+    var i;
+    var at;
+    var windowText;
+    var found;
+    for (i = 0; i < phrases.length; i += 1) {
+      at = memo.indexOf(phrases[i]);
+      if (at < 0) continue;
+      windowText = memo.slice(at + phrases[i].length, at + phrases[i].length + 16);
+      found = nearDate(windowText, year, anchor);
+      if (found) return found;
+    }
+    return checked;
+  }
+
+  function selectedStamp(row) {
+    var record = row || {};
+    return isoStamp(record["상태확인일"]) || isoStamp(record["신청일시"]);
+  }
+
   return {
     isBotMemo: isBotMemo,
     photoFact: photoFact,
@@ -180,6 +262,8 @@
     writingKind: writingKind,
     groupId: groupId,
     deadlineSortKey: deadlineSortKey,
-    isReviewDone: isReviewDone
+    isReviewDone: isReviewDone,
+    registeredStamp: registeredStamp,
+    selectedStamp: selectedStamp
   };
 });
