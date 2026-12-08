@@ -196,6 +196,7 @@ h1, h2 { margin: 0; letter-spacing: -0.04em; }
   font-weight: 800;
 }
 .pick-mark { margin-right: 4px; }
+.pick-part { margin-left: 4px; font-size: 10px; font-weight: 800; opacity: 0.85; }
 .source-link {
   display: inline-flex;
   align-items: center;

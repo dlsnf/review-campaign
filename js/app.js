@@ -18,14 +18,15 @@
   };
   var watcher = null;
   var queryTimer = null;
-  var characterOrder = ["나누리", "강도윤", "이다영", "스텔라", "지니박", "공용"];
+  var characterOrder = [];
+  var genderMap = {};
+  var genderTab = "";
+  var appGenderTab = "";
 
   var fields = [
-    ["filterCharacter", "character"],
     ["filterPlatform", "platform"],
     ["filterType", "type"],
     ["sortCampaign", "sort"],
-    ["filterAppCharacter", "appCharacter"],
     ["filterStatus", "status"],
     ["filterQuery", "query"]
   ];
@@ -77,9 +78,12 @@
     });
     var known = { "수락": 1, "거절": 1, "전체": 1, "선정": 1, "리뷰완료": 1, "신청전": 1 };
     if (known[saved.decision]) decisionTab = saved.decision;
+    if (saved.gender === "남" || saved.gender === "여") genderTab = saved.gender;
+    if (saved.appGender === "남" || saved.appGender === "여") appGenderTab = saved.appGender;
     var late = document.getElementById("showLate");
     if (late) late.checked = saved.showLate !== false;
     setDecisionTab(decisionTab);
+    paintGenderTabs();
   }
 
   function saveFilters() {
@@ -89,6 +93,8 @@
       saved[pair[1]] = node ? node.value : "";
     });
     saved.decision = decisionTab;
+    saved.gender = genderTab;
+    saved.appGender = appGenderTab;
     var late = document.getElementById("showLate");
     saved.showLate = !!(late && late.checked);
     sessionStorage.setItem("review-filters", JSON.stringify(saved));
@@ -103,6 +109,50 @@
     });
     var wrap = document.getElementById("showLateWrap");
     if (wrap) wrap.hidden = value !== "미결정";
+  }
+
+  function paintGenderTabs() {
+    [["genderTabs", genderTab], ["appGenderTabs", appGenderTab]].forEach(function (pair) {
+      document.querySelectorAll("#" + pair[0] + " .tab").forEach(function (tab) {
+        var on = (tab.getAttribute("data-gender") || "") === pair[1];
+        tab.classList.toggle("is-on", on);
+        tab.setAttribute("aria-selected", on ? "true" : "false");
+      });
+    });
+  }
+
+  function applyGenders(map) {
+    genderMap = {};
+    characterOrder = [];
+    if (!map || typeof map !== "object") return;
+    Object.keys(map).forEach(function (name) {
+      if (map[name] !== "남" && map[name] !== "여") return;
+      genderMap[name] = map[name];
+      characterOrder.push(name);
+    });
+  }
+
+  function genderOf(name) {
+    return genderMap[String(name || "")] || "";
+  }
+
+  function noteUnknownGenders() {
+    var missing = {};
+    function see(name) {
+      var text = String(name || "").trim();
+      if (!text || genderOf(text)) return;
+      missing[text] = true;
+    }
+    state.campaigns.forEach(function (row) { see(row["캐릭터"]); });
+    state.applications.forEach(function (row) { see(row["캐릭터"]); });
+    var names = Object.keys(missing);
+    if (!names.length) return;
+    var text = "성별을 알 수 없는 캐릭터가 있습니다: " + names.join(", ");
+    var i;
+    for (i = 0; i < state.warnings.length; i += 1) {
+      if (String(state.warnings[i]).indexOf("성별을 알 수 없는 캐릭터") !== -1) return;
+    }
+    state.warnings.push(text);
   }
 
   function showLateChecked() {
@@ -373,8 +423,8 @@
     return hay.indexOf(query) !== -1;
   }
 
-  function memberContext(row, character, platform, type, query) {
-    if (character && row["캐릭터"] !== character) return false;
+  function memberContext(row, gender, platform, type, query) {
+    if (gender && genderOf(row["캐릭터"]) !== gender) return false;
     if (platform && row["플랫폼"] !== platform) return false;
     if (type && typeOf(row) !== type) return false;
     return queryMatch(row, query);
@@ -391,11 +441,11 @@
     return true;
   }
 
-  function groupHits(group, character, platform, type, decision, query, useHeld) {
+  function groupHits(group, gender, platform, type, decision, query, useHeld) {
     var i;
     for (i = 0; i < group.members.length; i += 1) {
       var row = group.members[i];
-      if (!memberContext(row, character, platform, type, query)) continue;
+      if (!memberContext(row, gender, platform, type, query)) continue;
       if (passDecision(row, decision) || (useHeld && held[row.key])) return true;
     }
     return false;
@@ -601,118 +651,148 @@
     return line;
   }
 
-  function acceptKeys(group) {
-    var keys = [];
-    var seen = {};
+  function genderBuckets(group) {
+    var buckets = { "남": [], "여": [] };
+    var unknown = [];
     group.members.forEach(function (row) {
-      if (row["중복"] || row["결정"] !== "" || seen[row.key]) return;
-      seen[row.key] = true;
-      keys.push(row.key);
-    });
-    return keys;
-  }
-
-  function acceptAllButton(group) {
-    var button = el("button", "accept-all", "모두 수락");
-    button.type = "button";
-    var pending = acceptKeys(group);
-    var spinning = false;
-    var i;
-    if (!pending.length) {
-      button.disabled = true;
-      button.classList.add("is-held");
-    }
-    for (i = 0; i < pending.length; i += 1) {
-      if (batch[pending[i]] || busy[pending[i]]) {
-        button.disabled = true;
-        spinning = true;
-      }
-    }
-    if (spinning) {
-      button.classList.add("is-loading");
-      button.setAttribute("aria-busy", "true");
-    }
-    button.addEventListener("click", function () {
-      var keys = acceptKeys(groupsById[group.id] || group);
-      if (!keys.length || button.disabled) return;
-      keys.forEach(function (key) { batch[key] = true; });
-      button.disabled = true;
-      button.classList.add("is-loading");
-      button.setAttribute("aria-busy", "true");
-      var rest = keys.slice();
-      function step() {
-        if (!rest.length) return;
-        var key = rest.shift();
-        sendDecision(key, "수락", function (ok) {
-          delete batch[key];
-          if (!ok) {
-            rest.forEach(function (left) { delete batch[left]; });
-            syncDecisionCard(key);
-            return;
-          }
-          if (!rest.length) {
-            syncDecisionCard(key);
-            say(state.warnings.join(" "));
-            return;
-          }
-          step();
-        });
-      }
-      step();
-    });
-    return button;
-  }
-
-  function characterChips(group) {
-    var chips = [];
-    group.members.forEach(function (row) {
-      if (row["중복"]) {
-        var folded = false;
-        var i;
-        for (i = 0; i < chips.length; i += 1) {
-          if (chips[i].dup && chips[i].key === row.key) {
-            chips[i].rows.push(row);
-            folded = true;
-            break;
-          }
-        }
-        if (!folded) chips.push({ name: row["캐릭터"] || "(없음)", key: row.key, dup: true, rows: [row] });
+      var gender = genderOf(row["캐릭터"]);
+      if (gender !== "남" && gender !== "여") {
+        unknown.push(row);
         return;
       }
-      chips.push({ name: row["캐릭터"] || "(없음)", key: row.key, dup: false, rows: [row] });
+      buckets[gender].push(row);
     });
-    return chips;
+    var list = [];
+    ["남", "여"].forEach(function (gender) {
+      if (buckets[gender].length) list.push({ gender: gender, rows: buckets[gender] });
+    });
+    return { list: list, unknown: unknown };
   }
 
-  function nameMark(chip) {
+  function genderedRows(groupId, gender) {
+    var group = groupsById[groupId];
+    var rows = [];
+    var seen = {};
+    if (!group) return rows;
+    group.members.forEach(function (row) {
+      if (row["중복"] || genderOf(row["캐릭터"]) !== gender || seen[row.key]) return;
+      seen[row.key] = true;
+      rows.push(row);
+    });
+    return rows;
+  }
+
+  function runGenderWrites(groupId, gender, keys, decision) {
+    if (!keys.length) return;
+    var pending = keys.slice();
+    var saved = [];
+    var total = keys.length;
+    pending.forEach(function (key) { batch[key] = true; });
+    function step() {
+      if (!pending.length) {
+        var anchor = saved[saved.length - 1];
+        if (!anchor || !syncDecisionCard(anchor)) render();
+        else paintChrome();
+        say(state.warnings.join(" "));
+        return;
+      }
+      var key = pending.shift();
+      sendDecision(key, decision, function (ok) {
+        delete batch[key];
+        if (!ok) {
+          pending.forEach(function (left) { delete batch[left]; });
+          if (saved.length) {
+            say(gender + " " + total + "건 중 " + saved.length + "건만 저장됐습니다. 나머지는 저장하지 못했습니다.");
+          }
+          var failedAnchor = saved.length ? saved[saved.length - 1] : key;
+          if (!syncDecisionCard(failedAnchor)) render();
+          else paintChrome();
+          return;
+        }
+        saved.push(key);
+        step();
+      });
+    }
+    step();
+  }
+
+  function genderMark(bucket) {
+    var actionable = [];
+    bucket.rows.forEach(function (row) {
+      if (!row["중복"]) actionable.push(row);
+    });
     var node = el("span", "pick");
-    var decision = chip.dup ? "" : chip.rows[0]["결정"];
-    if (decision === "수락") node.appendChild(el("span", "pick-mark", "✓"));
-    node.appendChild(document.createTextNode(chip.name));
-    if (chip.dup) {
+    if (!actionable.length) {
       node.classList.add("is-dup");
       node.title = "같은 key가 여러 행이라 여기서는 결정하지 않습니다.";
-    } else if (decision === "수락") node.classList.add("is-on");
-    else if (decision === "거절") node.classList.add("is-no");
+      node.appendChild(document.createTextNode(bucket.gender));
+      return node;
+    }
+    var accepted = false;
+    var rejected = false;
+    var onlyRejected = true;
+    actionable.forEach(function (row) {
+      if (row["결정"] === "수락") accepted = true;
+      if (row["결정"] === "거절") rejected = true;
+      if (row["결정"] !== "거절") onlyRejected = false;
+    });
+    if (accepted) {
+      node.classList.add("is-on");
+      node.appendChild(el("span", "pick-mark", "✓"));
+    } else if (onlyRejected && rejected) node.classList.add("is-no");
+    node.appendChild(document.createTextNode(bucket.gender));
+    if (accepted && rejected) node.appendChild(el("span", "pick-part", "일부"));
     return node;
   }
 
-  function acceptControl(row, namePrefix) {
-    var decision = row["결정"];
-    var chosen = decision === "수락";
-    var action = chosen ? "수락 취소" : "수락";
-    var button = el("button", "btn accept" + (chosen ? " is-on" : " btn-primary"), namePrefix ? namePrefix + " " + action : action);
+  function genderControl(group, gender) {
+    var rows = genderedRows(group.id, gender);
+    if (!rows.length) {
+      return el("p", "note", gender + " · 같은 key가 여러 행이라 여기서는 결정하지 않습니다.");
+    }
+    var accepted = false;
+    var spinning = false;
+    rows.forEach(function (row) {
+      if (row["결정"] === "수락") accepted = true;
+      if (batch[row.key] || busy[row.key]) spinning = true;
+    });
+    var action = accepted ? "수락 취소" : "수락";
+    var label = gender + " " + action;
+    var button = el("button", "btn accept" + (accepted ? " is-on" : " btn-primary"), label);
     button.type = "button";
-    button.setAttribute("data-key", row.key);
-    button.setAttribute("aria-pressed", chosen ? "true" : "false");
-    button.setAttribute("aria-label", (row["캐릭터"] || "캐릭터") + " " + action);
+    button.setAttribute("data-gender", gender);
+    button.setAttribute("aria-pressed", accepted ? "true" : "false");
+    button.setAttribute("aria-label", label);
+    if (spinning) {
+      button.disabled = true;
+      button.classList.add("is-loading");
+      button.setAttribute("aria-busy", "true");
+    }
     button.addEventListener("click", function () {
-      if (chosen) {
-        sendDecision(row.key, "");
-        return;
+      if (button.disabled) return;
+      var live = genderedRows(group.id, gender);
+      var acceptKeys = [];
+      var emptyKeys = [];
+      var rejectedKeys = [];
+      live.forEach(function (row) {
+        if (row["결정"] === "수락") acceptKeys.push(row.key);
+        else if (row["결정"] === "거절") rejectedKeys.push(row.key);
+        else if (row["결정"] === "") emptyKeys.push(row.key);
+      });
+      var targets = acceptKeys;
+      var next = "";
+      if (!acceptKeys.length) {
+        targets = emptyKeys.slice();
+        if (rejectedKeys.length && window.confirm("거절했던 건이에요. 수락할까요?")) {
+          targets = targets.concat(rejectedKeys);
+        }
+        next = "수락";
       }
-      if (decision === "거절" && !window.confirm("거절했던 건이에요. 수락할까요?")) return;
-      sendDecision(row.key, "수락");
+      if (!targets.length) return;
+      button.disabled = true;
+      button.classList.add("is-loading");
+      button.setAttribute("aria-busy", "true");
+      runGenderWrites(group.id, gender, targets, next);
     });
     return button;
   }
@@ -721,8 +801,8 @@
     var row = el("div", "summary-row");
     row.appendChild(el("p", "summary", summaryText(group)));
     var picks = el("div", "picks");
-    characterChips(group).forEach(function (chip) {
-      picks.appendChild(nameMark(chip));
+    genderBuckets(group).list.forEach(function (bucket) {
+      picks.appendChild(genderMark(bucket));
     });
     var link = sourceLink(group.link);
     if (link) picks.appendChild(link);
@@ -732,33 +812,44 @@
 
   function decisionDock(group) {
     var dock = el("div", "decision-dock");
-    var named = 0;
-    characterChips(group).forEach(function (chip) {
-      if (!chip.dup) named += 1;
+    var grouped = genderBuckets(group);
+    grouped.list.forEach(function (bucket) {
+      dock.appendChild(genderControl(group, bucket.gender));
     });
-    characterChips(group).forEach(function (chip) {
-      if (chip.dup) {
-        dock.appendChild(el("p", "note", chip.name + " · 같은 key가 여러 행이라 여기서는 결정하지 않습니다."));
-        return;
-      }
-      dock.appendChild(acceptControl(chip.rows[0], named > 1 ? chip.name : ""));
+    var seenUnknown = {};
+    grouped.unknown.forEach(function (row) {
+      var name = String(row["캐릭터"] || "").trim() || "(없음)";
+      if (seenUnknown[name]) return;
+      seenUnknown[name] = true;
+      dock.appendChild(el("p", "note", name + " · 성별을 알 수 없어 여기서는 결정하지 않습니다."));
     });
-    if (named >= 2) dock.appendChild(acceptAllButton(group));
     return dock;
   }
 
   function statusBlock(group) {
     var box = el("div", "status-lines");
-    var shown = [];
-    characterChips(group).forEach(function (chip) {
-      if (!chip.dup) shown.push(chip);
-    });
-    shown.forEach(function (chip) {
-      var row = chip.rows[0];
-      var text = row["결정"] === "수락" ? memberStatusText(row) : "";
-      if (text && shown.length > 1) text = chip.name + " · " + text;
-      var line = el("p", "status-line" + (text ? "" : " is-blank"), text || "상태");
-      box.appendChild(line);
+    var grouped = genderBuckets(group);
+    if (!grouped.list.length) {
+      box.appendChild(el("p", "status-line is-blank", "상태"));
+      return box;
+    }
+    grouped.list.forEach(function (bucket) {
+      var texts = [];
+      var seen = {};
+      bucket.rows.forEach(function (row) {
+        if (row["중복"] || row["결정"] !== "수락") return;
+        var text = memberStatusText(row);
+        if (seen[text]) return;
+        seen[text] = true;
+        texts.push(text);
+      });
+      if (!texts.length) {
+        box.appendChild(el("p", "status-line is-blank", "상태"));
+        return;
+      }
+      texts.forEach(function (text) {
+        box.appendChild(el("p", "status-line", bucket.gender + " · " + text));
+      });
     });
     return box;
   }
@@ -969,8 +1060,8 @@
     });
   }
 
-  function matchesApp(row, character, platform, type, query, map) {
-    if (character && row["캐릭터"] !== character) return false;
+  function matchesApp(row, gender, platform, type, query, map) {
+    if (gender && genderOf(row["캐릭터"]) !== gender) return false;
     if (platform && row["플랫폼"] !== platform) return false;
     if (type && resolvedType(row, map) !== type) return false;
     return queryMatch(row, query);
@@ -1003,18 +1094,18 @@
     indexApps();
     renderStats();
     if (watcher) watcher.disconnect();
-    var character = document.getElementById("filterCharacter").value;
+    var gender = genderTab;
     var platform = document.getElementById("filterPlatform").value;
     var type = document.getElementById("filterType").value;
     var query = currentQuery();
     var map = campaignMap();
     var groups = buildGroups(state.campaigns);
-    paintDecisionTabs(groups, character, platform, type, query, map);
+    paintDecisionTabs(groups, gender, platform, type, query, map);
     var heading = document.getElementById("candidateHeading");
     if (decisionTab === "선정" || decisionTab === "리뷰완료") {
       heading.textContent = decisionTab === "선정" ? "선정된 리스트" : "리뷰완료";
       var picked = sortedApplications(state.applications.filter(function (row) {
-        if (!matchesApp(row, character, platform, type, query, map)) return false;
+        if (!matchesApp(row, gender, platform, type, query, map)) return false;
         return decisionTab === "선정" ? isSelected(row) : isReviewDone(row);
       }));
       var emptyPicked = decisionTab === "선정" ? "선정된 신청이 없습니다." : "리뷰를 마친 신청이 없습니다.";
@@ -1022,15 +1113,14 @@
     } else {
       heading.textContent = decisionTab === "신청전" ? "신청 전" : "후보";
       var visible = sortedGroups(groups.filter(function (group) {
-        return groupHits(group, character, platform, type, decisionTab, query, true);
+        return groupHits(group, gender, platform, type, decisionTab, query, true);
       }));
       var emptyText = decisionTab === "신청전" ? "수락 후 아직 신청하지 않은 캠페인이 없습니다." : (state.campaigns.length ? "조건에 맞는 후보가 없습니다." : "아직 후보가 없습니다.");
       showList("candidates", visible, campaignCard, emptyText);
     }
-    var appCharacter = document.getElementById("filterAppCharacter").value;
     var status = document.getElementById("filterStatus").value;
     var apps = state.applications.filter(function (row) {
-      if (appCharacter && row["캐릭터"] !== appCharacter) return false;
+      if (appGenderTab && genderOf(row["캐릭터"]) !== appGenderTab) return false;
       if (status && row["상태"] !== status) return false;
       return queryMatch(row, query);
     });
@@ -1062,10 +1152,12 @@
         showLoadError(message);
         return;
       }
+      applyGenders(result.data.genders);
       state.campaigns = result.data.campaigns || [];
       state.applications = result.data.applications || [];
-      state.warnings = result.data.warnings || [];
+      state.warnings = (result.data.warnings || []).slice();
       state.fetchedAt = result.data.fetchedAt || "";
+      noteUnknownGenders();
       fillPlatforms();
       fillTypes();
       restoreSelect("filterPlatform", "platform");
@@ -1080,22 +1172,34 @@
     });
   }
 
-  function chipsByKey(key) {
+  function buttonsForKey(key) {
+    var row = null;
+    state.campaigns.forEach(function (item) {
+      if (item.key === key) row = item;
+    });
+    if (!row) return [];
+    var gender = genderOf(row["캐릭터"]);
+    if (!gender) return [];
+    var id = facts.groupId(row.key, row["캐릭터"]);
+    var cards = document.querySelectorAll("#candidates .card");
     var found = [];
-    var nodes = document.querySelectorAll("#candidates button.accept[data-key]");
     var i;
-    for (i = 0; i < nodes.length; i += 1) {
-      if (nodes[i].getAttribute("data-key") === key) found.push(nodes[i]);
+    var j;
+    for (i = 0; i < cards.length; i += 1) {
+      if (cards[i].getAttribute("data-group") !== id) continue;
+      var buttons = cards[i].querySelectorAll("button.accept");
+      for (j = 0; j < buttons.length; j += 1) {
+        if (buttons[j].getAttribute("data-gender") === gender) found.push(buttons[j]);
+      }
     }
     return found;
   }
 
   function paintChrome() {
-    var character = document.getElementById("filterCharacter").value;
     var platform = document.getElementById("filterPlatform").value;
     var type = document.getElementById("filterType").value;
     renderStats();
-    paintDecisionTabs(buildGroups(state.campaigns), character, platform, type, currentQuery(), campaignMap());
+    paintDecisionTabs(buildGroups(state.campaigns), genderTab, platform, type, currentQuery(), campaignMap());
   }
 
   function paintCard(card, group) {
@@ -1124,16 +1228,15 @@
     var group = groupsById[facts.groupId(row.key, row["캐릭터"])];
     if (!group) return false;
     finishGroup(group);
-    var chips = chipsByKey(key);
-    if (!chips.length) return false;
-    var seen = [];
-    chips.forEach(function (chip) {
-      var card = chip.closest(".card");
-      if (!card || seen.indexOf(card) !== -1) return;
-      seen.push(card);
-      paintCard(card, group);
-    });
-    return true;
+    var cards = document.querySelectorAll("#candidates .card");
+    var seen = false;
+    var i;
+    for (i = 0; i < cards.length; i += 1) {
+      if (cards[i].getAttribute("data-group") !== group.id) continue;
+      paintCard(cards[i], group);
+      seen = true;
+    }
+    return seen;
   }
 
   function sendDecision(key, decision, done) {
@@ -1143,7 +1246,7 @@
     }
     busy[key] = true;
     var locked = [];
-    chipsByKey(key).forEach(function (button) {
+    buttonsForKey(key).forEach(function (button) {
       button.disabled = true;
       button.classList.add("is-loading");
       button.setAttribute("aria-busy", "true");
@@ -1234,6 +1337,22 @@
     saveFilters();
     render();
   });
+  function bindGenderTabs(id, apply) {
+    var root = document.getElementById(id);
+    if (!root) return;
+    root.addEventListener("click", function (event) {
+      var tab = event.target.closest(".tab");
+      if (!tab || !root.contains(tab)) return;
+      var value = tab.getAttribute("data-gender") || "";
+      if (value !== "" && value !== "남" && value !== "여") return;
+      apply(value);
+      paintGenderTabs();
+      saveFilters();
+      render();
+    });
+  }
+  bindGenderTabs("genderTabs", function (value) { genderTab = value; });
+  bindGenderTabs("appGenderTabs", function (value) { appGenderTab = value; });
   loadFilters();
   load(false);
 })();

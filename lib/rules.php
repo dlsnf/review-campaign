@@ -193,8 +193,31 @@ function review_b64url($raw) {
     return rtrim(strtr(base64_encode($raw), "+/", "-_"), "=");
 }
 
+function review_character_gender() {
+    return array(
+        "나누리" => "여",
+        "이다영" => "여",
+        "강도윤" => "남",
+        "박진영" => "남",
+        "지니박" => "남",
+        "스텔라" => "여",
+    );
+}
+
 function review_characters() {
-    return array("나누리", "강도윤", "이다영", "스텔라", "지니박", "공용");
+    return array_keys(review_character_gender());
+}
+
+function review_unknown_gender_warning($names) {
+    $known = review_character_gender();
+    $missing = array();
+    foreach ($names as $name) {
+        $name = trim((string) $name);
+        if ($name === "" || isset($known[$name]) || isset($missing[$name])) continue;
+        $missing[$name] = true;
+    }
+    if (!$missing) return "";
+    return "성별을 알 수 없는 캐릭터가 있습니다: " . implode(", ", array_keys($missing));
 }
 
 function review_types() {

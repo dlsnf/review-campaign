@@ -78,8 +78,12 @@ function review_skeletons($count) {
           <button type="button" class="tab" role="tab" data-decision="선정" data-label="선정된 리스트" aria-selected="false" aria-controls="candidates">선정된 리스트</button>
           <button type="button" class="tab" role="tab" data-decision="리뷰완료" data-label="리뷰완료" aria-selected="false" aria-controls="candidates">리뷰완료</button>
         </div>
+        <div class="tabs" id="genderTabs" role="tablist" aria-label="성별">
+          <button type="button" class="tab is-on" role="tab" data-gender="" aria-selected="true">전체</button>
+          <button type="button" class="tab" role="tab" data-gender="남" aria-selected="false">남</button>
+          <button type="button" class="tab" role="tab" data-gender="여" aria-selected="false">여</button>
+        </div>
         <div class="filters">
-          <label>캐릭터 <select id="filterCharacter"><option value="">전체</option><?php echo review_options(review_characters()); ?></select></label>
           <label>플랫폼 <select id="filterPlatform"><option value="">전체</option></select></label>
           <label>유형 <select id="filterType"><option value="">전체</option><?php echo review_options(review_types()); ?></select></label>
           <label>정렬 <select id="sortCampaign"><option value="deadline">모집마감 임박</option><option value="collected">수집일 최신</option><option value="title">제목</option></select></label>
@@ -92,8 +96,12 @@ function review_skeletons($count) {
     <section class="panel" aria-labelledby="applicationHeading">
       <div class="section-head">
         <h2 id="applicationHeading">신청 현황</h2>
+        <div class="tabs" id="appGenderTabs" role="tablist" aria-label="신청 성별">
+          <button type="button" class="tab is-on" role="tab" data-gender="" aria-selected="true">전체</button>
+          <button type="button" class="tab" role="tab" data-gender="남" aria-selected="false">남</button>
+          <button type="button" class="tab" role="tab" data-gender="여" aria-selected="false">여</button>
+        </div>
         <div class="filters">
-          <label>캐릭터 <select id="filterAppCharacter"><option value="">전체</option><?php echo review_options(review_characters()); ?></select></label>
           <label>상태 <select id="filterStatus"><option value="">전체</option><?php echo review_options(review_statuses()); ?></select></label>
         </div>
       </div>

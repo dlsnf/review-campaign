@@ -75,6 +75,19 @@ $sa = review_parse_service_account(array(
 ), "sa@project.iam.gserviceaccount.com");
 check("sa email", $sa["email"] === "sa@project.iam.gserviceaccount.com");
 
+$gender = review_character_gender();
+check("gender nuri", isset($gender["나누리"]) && $gender["나누리"] === "여");
+check("gender dayoung", isset($gender["이다영"]) && $gender["이다영"] === "여");
+check("gender doyun", isset($gender["강도윤"]) && $gender["강도윤"] === "남");
+check("gender jinyoung", isset($gender["박진영"]) && $gender["박진영"] === "남");
+check("gender jinibak", isset($gender["지니박"]) && $gender["지니박"] === "남");
+check("gender stella", isset($gender["스텔라"]) && $gender["스텔라"] === "여");
+check("characters match map", review_characters() === array_keys($gender));
+check("no shared character", in_array("공용", review_characters(), true) === false);
+check("unknown gender", review_unknown_gender_warning(array("나누리", "공용", " 공용 ", "박진영")) === "성별을 알 수 없는 캐릭터가 있습니다: 공용");
+check("two unknown genders", review_unknown_gender_warning(array("공용", "손님")) === "성별을 알 수 없는 캐릭터가 있습니다: 공용, 손님");
+check("known gender quiet", review_unknown_gender_warning(array("스텔라", "박진영", " ", "")) === "");
+
 $sheet = review_objects_from_values(array(
     review_campaign_headers(),
     array("EX-1", "예시", "스텔라", "제목", "방문형", "2026-12-10", "2026-12-12", "제공", "조건", "https://example.com/a.jpg", "https://example.com/c", "2026-12-06 11:05", ""),

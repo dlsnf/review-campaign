@@ -207,8 +207,10 @@ function review_read_all($refresh) {
     $cache = review_cache_file("sheet-cache.json");
     if (!$refresh) {
         $saved = review_read_cache_json($cache);
-        if (is_array($saved) && isset($saved["at"], $saved["payload"]) && (int) $saved["at"] > time() - 45) {
-            return $saved["payload"];
+        if (is_array($saved) && isset($saved["at"], $saved["payload"]) && (int) $saved["at"] > time() - 45 && is_array($saved["payload"])) {
+            $cached = $saved["payload"];
+            $cached["genders"] = review_character_gender();
+            return $cached;
         }
     }
     $data = review_sheet_get($config, array("'캠페인'!A:M", "'신청현황'!A:G"));
@@ -222,12 +224,22 @@ function review_read_all($refresh) {
     $warnings = array();
     if ($campaigns["blank"] > 0) $warnings[] = "캠페인에 key가 비어 있는 행이 " . $campaigns["blank"] . "개 있습니다.";
     if ($statuses["blank"] > 0) $warnings[] = "신청현황에 key가 비어 있는 행이 " . $statuses["blank"] . "개 있습니다.";
+    $genderNames = array();
+    foreach ($campaignRows as $row) {
+        if (isset($row["캐릭터"])) $genderNames[] = $row["캐릭터"];
+    }
+    foreach ($statuses["rows"] as $row) {
+        if (isset($row["캐릭터"])) $genderNames[] = $row["캐릭터"];
+    }
+    $genderWarning = review_unknown_gender_warning($genderNames);
+    if ($genderWarning !== "") $warnings[] = $genderWarning;
     $loose = review_loose_secret_warning();
     if ($loose !== "") $warnings[] = $loose;
     $payload = array(
         "ok" => true,
         "fetchedAt" => (new DateTime("now", new DateTimeZone("Asia/Seoul")))->format("Y-m-d H:i"),
         "warnings" => $warnings,
+        "genders" => review_character_gender(),
         "campaigns" => $campaignRows,
         "applications" => review_present_applications($statuses["rows"], $campaignRows, $today),
     );
