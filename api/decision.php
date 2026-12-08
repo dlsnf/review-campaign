@@ -15,8 +15,8 @@ try {
         review_json(400, array("ok" => false, "error" => "요청 형식이 올바르지 않습니다."));
     }
     $who = isset($_SESSION["email"]) ? (string) $_SESSION["email"] : "";
-    if (!review_rate_allow("decision|" . $who, 40, 300)) {
-        review_json(429, array("ok" => false, "error" => "잠시 후 다시 시도하세요."));
+    if (!review_rate_allow("decision|" . $who, 240, 300)) {
+        review_json(429, array("ok" => false, "error" => "결정이 너무 빨라 잠시 막혀 있습니다. 1분 뒤에 다시 누르세요."));
     }
     $raw = file_get_contents("php://input");
     if ($raw === false || strlen($raw) > 4096) {
