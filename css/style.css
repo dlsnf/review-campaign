@@ -225,6 +225,30 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
 .btn-danger { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
 .btn-logout:hover { background: var(--accent); border-color: transparent; color: #fff; }
 
+.modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(7, 7, 15, 0.72);
+}
+.modal {
+  width: min(420px, 100%);
+  display: grid;
+  gap: 12px;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.modal h2 { margin: 0; font-size: 20px; }
+.modal p { margin: 0; color: var(--muted-strong); font-size: 16px; line-height: 1.5; }
+.modal .btn { justify-self: end; min-width: 96px; }
+
 .banner, .alert {
   margin: 0 0 14px;
   background: rgba(245, 166, 35, 0.12);

@@ -260,6 +260,50 @@
     banner.textContent = message;
   }
 
+  var limitDialog = null;
+  var limitKeyHandler = null;
+
+  function closeLimitDialog() {
+    if (limitKeyHandler) {
+      document.removeEventListener("keydown", limitKeyHandler);
+      limitKeyHandler = null;
+    }
+    if (!limitDialog) return;
+    limitDialog.remove();
+    limitDialog = null;
+  }
+
+  function noticeLimit(message) {
+    var text = message || "결정이 너무 빨라 잠시 막혀 있습니다. 1분 뒤에 다시 누르세요.";
+    say(text);
+    if (limitDialog) return;
+    var back = el("div", "modal-back");
+    var card = el("div", "modal");
+    card.setAttribute("role", "alertdialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", "limitTitle");
+    var title = el("h2", "", "잠시 후 다시 이용");
+    title.id = "limitTitle";
+    card.appendChild(title);
+    card.appendChild(el("p", "", text));
+    var button = el("button", "btn btn-primary", "확인");
+    button.type = "button";
+    button.addEventListener("click", closeLimitDialog);
+    card.appendChild(button);
+    back.appendChild(card);
+    back.addEventListener("click", function (event) {
+      if (event.target === back) closeLimitDialog();
+    });
+    limitKeyHandler = function (event) {
+      if (event.key !== "Escape") return;
+      closeLimitDialog();
+    };
+    document.addEventListener("keydown", limitKeyHandler);
+    document.body.appendChild(back);
+    limitDialog = back;
+    button.focus();
+  }
+
   function decisionLabel(value) {
     if (value === "수락" || value === "거절") return value;
     return "미결정";
@@ -1577,7 +1621,7 @@
         return null;
       }
       return response.json().then(function (data) {
-        return { ok: response.ok, data: data };
+        return { ok: response.ok, status: response.status, data: data };
       });
     }).then(function (result) {
       if (!result) return;
@@ -1588,7 +1632,8 @@
           button.classList.remove("is-loading");
           button.removeAttribute("aria-busy");
         });
-        say((result.data && result.data.error) || "결정을 저장하지 못했습니다.");
+        if (result.status === 429) noticeLimit(result.data && result.data.error);
+        else say((result.data && result.data.error) || "결정을 저장하지 못했습니다.");
         if (done) done(false);
         return;
       }
