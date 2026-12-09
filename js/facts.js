@@ -181,16 +181,29 @@
     return nearDate(fromEnd ? slashes[slashes.length - 1] : slashes[0], year, anchor);
   }
 
+  function plannedPhraseAt(memo) {
+    var phrases = ["승인 완료 예정", "승인완료 예정", "승인 예정"];
+    var best = null;
+    var i;
+    var at;
+    for (i = 0; i < phrases.length; i += 1) {
+      at = memo.indexOf(phrases[i]);
+      if (at < 0) continue;
+      if (!best || at < best.at) best = { at: at, length: phrases[i].length };
+    }
+    return best;
+  }
+
   function reviewCheckDate(row, today) {
     var record = row || {};
     var memo = textOf(record["메모"]);
     var checked = isoStamp(record["상태확인일"]).slice(0, 10);
     var anchor = checked || textOf(today).slice(0, 10);
     var year = anchor.slice(0, 4);
-    var at = memo.indexOf("승인 예정");
-    if (at >= 0) {
-      var before = dateBeside(memo.slice(Math.max(0, at - 18), at), year, anchor, true);
-      var after = dateBeside(memo.slice(at + 5, at + 23), year, anchor, false);
+    var hit = plannedPhraseAt(memo);
+    if (hit) {
+      var before = dateBeside(memo.slice(Math.max(0, hit.at - 18), hit.at), year, anchor, true);
+      var after = dateBeside(memo.slice(hit.at + hit.length, hit.at + hit.length + 18), year, anchor, false);
       var found = before || after;
       if (found) return { kind: "예정", iso: found };
     }
@@ -274,6 +287,10 @@
     return checked;
   }
 
+  function checkedStamp(row) {
+    return isoStamp((row || {})["상태확인일"]);
+  }
+
   function selectedStamp(row) {
     var record = row || {};
     return isoStamp(record["상태확인일"]) || isoStamp(record["신청일시"]);
@@ -294,6 +311,7 @@
     isReviewDone: isReviewDone,
     listBucket: listBucket,
     reviewCheckDate: reviewCheckDate,
+    checkedStamp: checkedStamp,
     registeredStamp: registeredStamp,
     selectedStamp: selectedStamp
   };

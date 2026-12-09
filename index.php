@@ -105,6 +105,8 @@ function review_skeletons($count) {
             <option value="collected" selected>수집일 최신</option>
             <option value="deadline">모집마감 임박</option>
             <option value="picked">선정 최신</option>
+            <option value="submitted">제출일 최신</option>
+            <option value="planned">승인 예정 빠른순</option>
             <option value="registered">등록 최신</option>
             <option value="title">제목</option>
           </select>

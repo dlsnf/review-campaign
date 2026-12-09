@@ -241,7 +241,20 @@ function review_date_unusable($raw, $emptyCounts) {
     return review_parse_kst_date($trimmed) === null;
 }
 
-function review_sheet_date_warnings($campaigns, $applications) {
+function review_collected_is_old($raw, $today) {
+    $iso = review_parse_kst_date($raw);
+    if ($iso === null) return false;
+    $diff = review_day_diff($iso, $today);
+    return $diff !== null && $diff < -7;
+}
+
+function review_key_with_collected($key, $collected) {
+    $iso = review_parse_kst_date($collected);
+    if ($iso === null) return $key;
+    return $key . "(" . substr($iso, 5, 2) . "/" . substr($iso, 8, 2) . ")";
+}
+
+function review_sheet_date_warnings($campaigns, $applications, $today = "") {
     $applied = array();
     foreach ($applications as $row) {
         $key = isset($row["key"]) ? (string) $row["key"] : "";
@@ -254,8 +267,13 @@ function review_sheet_date_warnings($campaigns, $applications) {
         $key = isset($row["key"]) ? (string) $row["key"] : "";
         if ($key === "" || isset($applied[$key]) || isset($recruit[$key])) continue;
         $raw = isset($row["모집마감"]) ? $row["모집마감"] : "";
-        if (!review_date_unusable($raw, true)) continue;
-        $recruit[$key] = true;
+        $collected = isset($row["수집일"]) ? $row["수집일"] : "";
+        if (trim((string) $raw) === "") {
+            if (review_collected_is_old($collected, $today)) continue;
+        } elseif (review_parse_kst_date($raw) !== null) {
+            continue;
+        }
+        $recruit[$key] = review_key_with_collected($key, $collected);
     }
     $appliedAt = array();
     $reviewDue = array();
@@ -273,7 +291,7 @@ function review_sheet_date_warnings($campaigns, $applications) {
     }
     $warnings = array();
     if ($recruit) {
-        $list = array_keys($recruit);
+        $list = array_values($recruit);
         $warnings[] = "캠페인 모집마감: 비어 있거나 YYYY-MM-DD가 아닌 key " . count($list) . "개: " . review_warning_keys($list);
     }
     if ($appliedAt) {
@@ -311,7 +329,7 @@ function review_read_all($refresh) {
     if ($campaigns["blank"] > 0) $warnings[] = "캠페인에 key가 비어 있는 행이 " . $campaigns["blank"] . "개 있습니다.";
     if ($statuses["blank"] > 0) $warnings[] = "신청현황에 key가 비어 있는 행이 " . $statuses["blank"] . "개 있습니다.";
     $warnings = array_merge($warnings, review_sheet_link_warnings($applicationRows));
-    $warnings = array_merge($warnings, review_sheet_date_warnings($campaigns["rows"], $statuses["rows"]));
+    $warnings = array_merge($warnings, review_sheet_date_warnings($campaigns["rows"], $statuses["rows"], $today));
     $genderNames = array();
     foreach ($campaignRows as $row) {
         if (isset($row["캐릭터"])) $genderNames[] = $row["캐릭터"];

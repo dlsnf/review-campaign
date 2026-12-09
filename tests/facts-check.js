@@ -136,6 +136,10 @@ var checkedOnly = facts.reviewCheckDate({ "메모": "검수 메모", "상태확�
 check("check date without phrase", checkedOnly.kind === "확인" && checkedOnly.iso === "2026-12-07");
 var phraseWithoutDate = facts.reviewCheckDate({ "메모": "승인 예정 곧", "상태확인일": "2026-12-07" }, "2026-12-08");
 check("phrase without date falls back", phraseWithoutDate.kind === "확인" && phraseWithoutDate.iso === "2026-12-07");
+var donePlanned = facts.reviewCheckDate({ "메모": "2027-01-05 내 승인완료 예정", "상태확인일": "2026-12-09" }, "2026-12-10");
+check("approval complete planned date", donePlanned.kind === "예정" && donePlanned.iso === "2027-01-05");
+var spacedPlanned = facts.reviewCheckDate({ "메모": "2027-01-05 내 승인 완료 예정", "상태확인일": "2026-12-09" }, "2026-12-10");
+check("spaced approval complete planned date", spacedPlanned.kind === "예정" && spacedPlanned.iso === "2027-01-05");
 check("stylec register date skips later check", facts.registeredStamp({ "상태": "승인", "메모": stylecMemo, "상태확인일": "2026-12-07" }, "2026-12-08") === "2026-12-05");
 check("register falls back to status date", facts.registeredStamp({ "메모": "구매평 등록", "상태확인일": "2026-12-03" }, "2026-12-08") === "2026-12-03");
 check("register keeps iso beside phrase", facts.registeredStamp({ "메모": "등록완료 2026-11-02", "상태확인일": "2026-12-01" }, "2026-12-08") === "2026-11-02");

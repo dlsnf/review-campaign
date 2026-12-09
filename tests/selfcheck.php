@@ -69,6 +69,14 @@ $dateWarnings = review_sheet_date_warnings(array(
 check("recruit date only before apply", warning_keys($dateWarnings, "캠페인 모집마감") === array("accepted-open"));
 check("applied time skips blank", warning_keys($dateWarnings, "신청현황 신청일시") === array("reviewing", "waiting"));
 check("review due only open statuses", warning_keys($dateWarnings, "신청현황 리뷰마감") === array("accepted-applied", "reviewing", "reviewing-spaced"));
+$oldCollect = review_sheet_date_warnings(array(
+    array("key" => "stylec_169141_강도윤", "결정" => "수락", "모집마감" => "", "수집일" => "2026-12-02"),
+), array(), "2026-12-10");
+check("blank deadline eight days quiet", warning_keys($oldCollect, "캠페인 모집마감") === array());
+$newCollect = review_sheet_date_warnings(array(
+    array("key" => "stylec_169141_강도윤", "결정" => "수락", "모집마감" => "", "수집일" => "2026-12-08"),
+), array(), "2026-12-10");
+check("blank deadline two days warns", warning_keys($newCollect, "캠페인 모집마감") === array("stylec_169141_강도윤(12/08)"));
 check("imminent inside", review_is_imminent("2026-12-10", $today) === true);
 check("imminent outside", review_is_imminent("2026-12-11", $today) === false);
 check("imminent past", review_is_imminent("2026-12-06", $today) === false);

@@ -37,7 +37,7 @@
     ["filterStatus", "status"],
     ["filterQuery", "query"]
   ];
-  var sortModes = { collected: 1, deadline: 1, title: 1, picked: 1, registered: 1 };
+  var sortModes = { collected: 1, deadline: 1, title: 1, picked: 1, submitted: 1, planned: 1, registered: 1 };
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -357,14 +357,17 @@
   }
 
   function sortBucket(tab) {
-    if (tab === "선정" || tab === "검수중") return "picked";
+    if (tab === "선정") return "picked";
+    if (tab === "검수중") return "reviewing";
     if (tab === "리뷰완료") return "registered";
     return "campaign";
   }
 
   function defaultSort(tab) {
-    var bucket = sortBucket(tab);
-    return bucket === "campaign" ? "collected" : bucket;
+    if (tab === "검수중") return "submitted";
+    if (tab === "선정") return "picked";
+    if (tab === "리뷰완료") return "registered";
+    return "collected";
   }
 
   function applySortForTab(tab) {
@@ -553,11 +556,7 @@
     var checked = monthDay(app["상태확인일"]);
     var review = reviewBit(app);
     if (compact === "승인") return review ? "승인 · " + review : "승인";
-    if (compact === "검수중") {
-      var check = facts.reviewCheckDate(app, todayIso());
-      var when = check.kind === "예정" && check.iso ? "승인 예정 " + monthDay(check.iso) : (checked ? "상태확인 " + checked : "날짜 없음");
-      return "검수중 · " + when + (review ? " · " + review : "");
-    }
+    if (compact === "검수중") return reviewHeadLine(app);
     if (isReviewDone(app)) return review ? (status || "리뷰완료") + " · " + review : (status || "리뷰완료");
     if (compact === "대기") {
       var waiting = "수락 · 신청 대기";
@@ -801,6 +800,45 @@
     }
   }
 
+  function soonestFirst(left, right) {
+    if (!left && !right) return 0;
+    if (!left) return 1;
+    if (!right) return -1;
+    if (left === right) return 0;
+    return left < right ? -1 : 1;
+  }
+
+  function groupCheckedStamp(group) {
+    var best = "";
+    group.members.forEach(function (row) {
+      var list = state.appByKey[row.key] || [];
+      list.forEach(function (app) {
+        var stamp = facts.checkedStamp(app);
+        if (stamp > best) best = stamp;
+      });
+    });
+    return best;
+  }
+
+  function groupPlannedStamp(group, today) {
+    var best = "";
+    group.members.forEach(function (row) {
+      var list = state.appByKey[row.key] || [];
+      list.forEach(function (app) {
+        var check = facts.reviewCheckDate(app, today);
+        if (check.kind !== "예정" || !check.iso) return;
+        if (!best || check.iso < best) best = check.iso;
+      });
+    });
+    return best;
+  }
+
+  function plannedStamp(row, today) {
+    var check = facts.reviewCheckDate(row, today);
+    if (check.kind === "예정" && check.iso) return check.iso;
+    return "";
+  }
+
   function groupAppStamp(group, mode) {
     var today = todayIso();
     var best = "";
@@ -820,6 +858,8 @@
       var title = String(a.title).localeCompare(String(b.title), "ko");
       if (mode === "title") return title;
       if (mode === "picked" || mode === "registered") return newestFirst(groupAppStamp(a, mode), groupAppStamp(b, mode)) || title;
+      if (mode === "submitted") return newestFirst(groupCheckedStamp(a), groupCheckedStamp(b)) || title;
+      if (mode === "planned") return soonestFirst(groupPlannedStamp(a, todayIso()), groupPlannedStamp(b, todayIso())) || title;
       if (mode === "collected") return newestFirst(a.collected, b.collected) || title;
       if (a.sortKey !== b.sortKey) return a.sortKey < b.sortKey ? -1 : 1;
       return title;
@@ -840,8 +880,10 @@
 
   function deadlineText(group) {
     var label = monthDay(group.deadline) || "";
-    if (!label && group.deadlineRaw && !group.deadline) label = group.deadlineRaw;
-    if (!label) return "";
+    if (!label && group.deadlineRaw && String(group.deadlineRaw).trim() && !group.deadline) {
+      return "마감 " + String(group.deadlineRaw).trim();
+    }
+    if (!label) return "마감일 모름";
     return "마감 " + label + (group.dday ? " (" + group.dday + ")" : "");
   }
 
@@ -1321,29 +1363,39 @@
     return card;
   }
 
+  function reviewHeadLine(row) {
+    var check = facts.reviewCheckDate(row, todayIso());
+    var submitted = monthDay(row["상태확인일"]);
+    var parts = ["검수중"];
+    if (submitted) parts.push("제출 " + submitted);
+    if (check.kind === "예정" && check.iso) parts.push("승인 예정 " + monthDay(check.iso));
+    return parts.join(" · ");
+  }
+
   function applicationCard(row) {
     var card = el("article", "card");
     if (row["캠페인없음"] || row["중복"]) card.classList.add("is-dup");
     var shot = photo(row["대표사진"]);
     if (shot) card.appendChild(shot);
     var body = el("div", "card-body");
-    var badges = el("div", "meta");
-    if (row["상태"]) badges.appendChild(el("span", badgeClass(row["상태"]), row["상태"]));
-    if (row["리뷰디데이"]) badges.appendChild(el("span", "badge", "리뷰 " + row["리뷰디데이"]));
-    if (badges.childNodes.length) body.appendChild(badges);
+    var reviewing = String(row["상태"] || "").replace(/\s+/g, "") === "검수중";
+    if (reviewing) {
+      body.appendChild(el("p", "summary", reviewHeadLine(row)));
+    } else {
+      var badges = el("div", "meta");
+      if (row["상태"]) badges.appendChild(el("span", badgeClass(row["상태"]), row["상태"]));
+      if (row["리뷰디데이"]) badges.appendChild(el("span", "badge", "리뷰 " + row["리뷰디데이"]));
+      if (badges.childNodes.length) body.appendChild(badges);
+    }
     addTitle(body, row["플랫폼"], row["제목"] || row.key);
     addOfferAndGuide(body, row);
     addCharacterLine(body, row["캐릭터"], row["링크"]);
     addLine(body, "신청일시", String(row["신청일시"] || "").trim() || "신청일 모름");
-    if (String(row["상태"] || "").replace(/\s+/g, "") === "검수중") {
-      var check = facts.reviewCheckDate(row, todayIso());
-      if (check.kind === "예정" && check.iso) addLine(body, "승인 예정", monthDay(check.iso));
-      else addLine(body, "상태확인일", check.iso ? monthDay(check.iso) : (row["상태확인일"] || "없음"));
-    } else {
+    if (!reviewing) {
       addLine(body, "상태확인일", row["상태확인일"]);
+      if (row["리뷰마감일"]) addLine(body, "리뷰마감", monthDay(row["리뷰마감일"]) + (row["리뷰디데이"] ? " (" + row["리뷰디데이"] + ")" : ""));
+      else addLine(body, "리뷰마감", row["리뷰마감"]);
     }
-    if (row["리뷰마감일"]) addLine(body, "리뷰마감", monthDay(row["리뷰마감일"]) + (row["리뷰디데이"] ? " (" + row["리뷰디데이"] + ")" : ""));
-    else addLine(body, "리뷰마감", row["리뷰마감"]);
     addClamp(body, "메모", row["메모"]);
     if (row["캠페인없음"]) body.appendChild(el("p", "note", "원본 캠페인이 없습니다."));
     if (row["중복"]) body.appendChild(el("p", "note", "같은 key가 여러 행입니다."));
@@ -1470,14 +1522,6 @@
     return facts.deadlineSortKey(row["리뷰마감일"] || "", false);
   }
 
-  function pickedStamp(row, today) {
-    if (String((row || {})["상태"] || "").replace(/\s+/g, "") === "검수중") {
-      var check = facts.reviewCheckDate(row, today);
-      return check.iso || "";
-    }
-    return facts.selectedStamp(row);
-  }
-
   function sortedApplications(rows, map) {
     var mode = document.getElementById("sortCampaign").value;
     var today = todayIso();
@@ -1485,7 +1529,9 @@
     return rows.slice().sort(function (a, b) {
       var title = String(a["제목"] || a.key).localeCompare(String(b["제목"] || b.key), "ko");
       if (mode === "title") return title;
-      if (mode === "picked") return newestFirst(pickedStamp(a, today), pickedStamp(b, today)) || title;
+      if (mode === "picked") return newestFirst(facts.selectedStamp(a), facts.selectedStamp(b)) || title;
+      if (mode === "submitted") return newestFirst(facts.checkedStamp(a), facts.checkedStamp(b)) || title;
+      if (mode === "planned") return soonestFirst(plannedStamp(a, today), plannedStamp(b, today)) || title;
       if (mode === "registered") return newestFirst(facts.registeredStamp(a, today), facts.registeredStamp(b, today)) || title;
       if (mode === "collected") return newestFirst(linkedCollected(a, linked), linkedCollected(b, linked)) || title;
       var ad = linkedDeadlineKey(a, linked);
