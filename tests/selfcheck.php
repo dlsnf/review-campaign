@@ -77,6 +77,37 @@ $newCollect = review_sheet_date_warnings(array(
     array("key" => "stylec_169141_강도윤", "결정" => "수락", "모집마감" => "", "수집일" => "2026-12-08"),
 ), array(), "2026-12-10");
 check("blank deadline two days warns", warning_keys($newCollect, "캠페인 모집마감") === array("stylec_169141_강도윤(12/08)"));
+function sample_campaign($key, $deadline) {
+    return array(
+        "key" => $key,
+        "플랫폼" => "예시",
+        "캐릭터" => "스텔라",
+        "제목" => "제목",
+        "유형" => "방문형",
+        "모집마감" => $deadline,
+        "발표일" => "",
+        "제공내용" => "",
+        "신청조건" => "",
+        "대표사진" => "",
+        "링크" => "",
+        "수집일" => "",
+        "결정" => "수락",
+    );
+}
+$alwaysWarn = review_sheet_date_warnings(array(
+    array("key" => "always-open", "결정" => "수락", "모집마감" => " 상시 "),
+), array(), "2026-12-10");
+$alwaysCard = review_present_campaigns(array(sample_campaign("always-open", " 상시 ")), "2026-12-10");
+check("always recruit stays quiet", warning_keys($alwaysWarn, "캠페인 모집마감") === array() && $alwaysCard[0]["마감지남"] === false && $alwaysCard[0]["모집마감일"] === "" && $alwaysCard[0]["모집마감"] === "상시");
+$endedWarn = review_sheet_date_warnings(array(
+    array("key" => "ended-word", "결정" => "수락", "모집마감" => " 종료 "),
+), array(), "2026-12-10");
+$endedCard = review_present_campaigns(array(sample_campaign("ended-word", " 종료 ")), "2026-12-10");
+check("ended word stays quiet and past", warning_keys($endedWarn, "캠페인 모집마감") === array() && $endedCard[0]["마감지남"] === true && $endedCard[0]["모집마감일"] === "");
+$soonWarn = review_sheet_date_warnings(array(
+    array("key" => "soon-word", "결정" => "수락", "모집마감" => "곧"),
+), array(), "2026-12-10");
+check("soon word warns", warning_keys($soonWarn, "캠페인 모집마감") === array("soon-word"));
 check("imminent inside", review_is_imminent("2026-12-10", $today) === true);
 check("imminent outside", review_is_imminent("2026-12-11", $today) === false);
 check("imminent past", review_is_imminent("2026-12-06", $today) === false);

@@ -66,6 +66,12 @@ function review_sheet_id_ok($id) {
     return is_string($id) && preg_match('/\A[a-zA-Z0-9_-]{20,}\z/', $id) === 1;
 }
 
+function review_recruit_word($raw) {
+    $text = trim((string) $raw);
+    if ($text === "상시" || $text === "종료") return $text;
+    return "";
+}
+
 function review_parse_kst_date($raw) {
     $raw = trim((string) $raw);
     if ($raw === "") return null;

@@ -341,7 +341,9 @@
 
   function badgeClass(value) {
     var compact = String(value || "").replace(/\s+/g, "");
-    if (compact === "수락" || compact === "승인" || compact === "리뷰완료") return "badge is-ok";
+    if (compact === "승인") return "badge is-blue";
+    if (compact === "검수중") return "badge is-wait";
+    if (compact === "수락" || compact === "리뷰완료") return "badge is-ok";
     if (compact === "거절" || compact === "반려" || compact === "실패") return "badge is-no";
     return "badge is-wait";
   }
@@ -669,6 +671,8 @@
     var deadlineRaw = "";
     var dday = "";
     var past = false;
+    var sawEnded = false;
+    var sawAlways = false;
     var collected = "";
     var photoUrl = "";
     var link = "";
@@ -688,13 +692,16 @@
         memos.push(raw);
       }
       var iso = row["모집마감일"] || "";
+      var word = recruitWord(row["모집마감"]);
       if (iso && (!deadline || iso < deadline)) {
         deadline = iso;
         deadlineRaw = row["모집마감"] || "";
         dday = row["디데이"] || "";
         past = !!row["마감지남"];
       }
-      if (!deadline && !deadlineRaw && row["모집마감"]) deadlineRaw = row["모집마감"];
+      if (!iso && word === "종료") sawEnded = true;
+      if (!iso && word === "상시") sawAlways = true;
+      if (!iso && !word && !deadline && !deadlineRaw && row["모집마감"]) deadlineRaw = row["모집마감"];
       if ((row["수집일순"] || "") > collected) collected = row["수집일순"] || "";
       if (!photoUrl && row["대표사진"]) photoUrl = row["대표사진"];
       if (!link && row["링크"]) link = row["링크"];
@@ -711,6 +718,15 @@
     group.memos = memos;
     group.blob = titles.concat(offers, guides).join("\n");
     group.kind = facts.writingKind(titles.concat(offers, conditions, types).join("\n"));
+    if (!deadline && sawEnded) {
+      deadlineRaw = "종료";
+      dday = "";
+      past = true;
+    } else if (!deadline && sawAlways) {
+      deadlineRaw = "상시";
+      dday = "";
+      past = false;
+    }
     group.deadline = deadline;
     group.deadlineRaw = deadlineRaw;
     group.dday = dday;
@@ -876,6 +892,12 @@
       labels.push(label);
     });
     return labels.join(" · ");
+  }
+
+  function recruitWord(value) {
+    var text = String(value || "").trim();
+    if (text === "상시" || text === "종료") return text;
+    return "";
   }
 
   function deadlineText(group) {
@@ -1379,14 +1401,11 @@
     if (shot) card.appendChild(shot);
     var body = el("div", "card-body");
     var reviewing = String(row["상태"] || "").replace(/\s+/g, "") === "검수중";
-    if (reviewing) {
-      body.appendChild(el("p", "summary", reviewHeadLine(row)));
-    } else {
-      var badges = el("div", "meta");
-      if (row["상태"]) badges.appendChild(el("span", badgeClass(row["상태"]), row["상태"]));
-      if (row["리뷰디데이"]) badges.appendChild(el("span", "badge", "리뷰 " + row["리뷰디데이"]));
-      if (badges.childNodes.length) body.appendChild(badges);
-    }
+    var badges = el("div", "meta");
+    if (row["상태"]) badges.appendChild(el("span", badgeClass(row["상태"]), row["상태"]));
+    if (!reviewing && row["리뷰디데이"]) badges.appendChild(el("span", "badge", "리뷰 " + row["리뷰디데이"]));
+    if (badges.childNodes.length) body.appendChild(badges);
+    if (reviewing) body.appendChild(el("p", "review-head", reviewHeadLine(row)));
     addTitle(body, row["플랫폼"], row["제목"] || row.key);
     addOfferAndGuide(body, row);
     addCharacterLine(body, row["캐릭터"], row["링크"]);

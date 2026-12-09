@@ -148,7 +148,7 @@
   }
 
   function deadlineSortKey(iso, past) {
-    if (!iso) return "2";
+    if (!iso) return past ? "1~" : "2";
     return (past ? "1" : "0") + iso;
   }
 

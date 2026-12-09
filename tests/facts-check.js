@@ -57,6 +57,9 @@ var later = facts.deadlineSortKey("2026-12-12", false);
 var past = facts.deadlineSortKey("2026-12-01", true);
 var missing = facts.deadlineSortKey("", false);
 check("deadline order", upcoming < later && later < past && past < missing);
+var endedWord = facts.deadlineSortKey("", true);
+check("ended word sorts with past", past < endedWord && endedWord < missing);
+check("always word sorts after dates", facts.deadlineSortKey("", false) === missing && past < missing);
 
 check("letters within", facts.letterFact("30자이내") === "30자 이내");
 check("letters within spaced", facts.letterFact("50자 이내") === "50자 이내");

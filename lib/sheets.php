@@ -143,18 +143,21 @@ function review_present_campaigns($rows, $today) {
     review_mark_duplicates($rows);
     $out = array();
     foreach ($rows as $row) {
-        $deadline = review_parse_kst_date($row["모집마감"]);
+        $word = review_recruit_word($row["모집마감"]);
+        $deadline = $word === "" ? review_parse_kst_date($row["모집마감"]) : null;
         $collected = review_parse_kst_date($row["수집일"]);
+        $past = $word === "종료";
+        if (!$past && $deadline) $past = review_day_diff($deadline, $today) < 0;
         $out[] = array(
             "key" => $row["key"],
             "플랫폼" => $row["플랫폼"],
             "캐릭터" => $row["캐릭터"],
             "제목" => $row["제목"],
             "유형" => $row["유형"],
-            "모집마감" => $row["모집마감"],
+            "모집마감" => $word !== "" ? $word : $row["모집마감"],
             "모집마감일" => $deadline ? $deadline : "",
             "디데이" => review_dday_label($deadline, $today),
-            "마감지남" => $deadline ? review_day_diff($deadline, $today) < 0 : false,
+            "마감지남" => $past,
             "임박" => $deadline ? review_is_imminent($deadline, $today) : false,
             "발표일" => $row["발표일"],
             "제공내용" => $row["제공내용"],
@@ -270,7 +273,7 @@ function review_sheet_date_warnings($campaigns, $applications, $today = "") {
         $collected = isset($row["수집일"]) ? $row["수집일"] : "";
         if (trim((string) $raw) === "") {
             if (review_collected_is_old($collected, $today)) continue;
-        } elseif (review_parse_kst_date($raw) !== null) {
+        } elseif (review_recruit_word($raw) !== "" || review_parse_kst_date($raw) !== null) {
             continue;
         }
         $recruit[$key] = review_key_with_collected($key, $collected);
