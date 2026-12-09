@@ -153,19 +153,8 @@
   }
 
   function isReviewDone(row) {
-    var record = row || {};
-    var status = textOf(record["상태"]).replace(/\s+/g, "");
-    if (status === "리뷰완료" || status === "등록완료" || status === "발행완료") return true;
-    var memo = textOf(record["메모"]);
-    var phrases = [
-      "리뷰완료", "리뷰 완료", "등록완료", "등록 완료", "발행완료", "발행 완료",
-      "구매평 등록", "인증 제출", "제출 완료", "검수중", "지급 대기", "리뷰 등록"
-    ];
-    var i;
-    for (i = 0; i < phrases.length; i += 1) {
-      if (memo.indexOf(phrases[i]) !== -1) return true;
-    }
-    return false;
+    var status = textOf((row || {})["상태"]).replace(/\s+/g, "");
+    return status === "검수중" || status === "리뷰완료";
   }
 
   function pad2(value) {

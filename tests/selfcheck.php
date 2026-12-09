@@ -28,6 +28,20 @@ check("parse datetime", review_parse_kst_date("2026-12-07 14:30") === "2026-12-0
 check("parse slash", review_parse_kst_date("2026/12/07") === null);
 check("parse empty", review_parse_kst_date("") === null);
 check("parse invalid", review_parse_kst_date("2026-02-31") === null);
+check("statuses include review", in_array("검수중", review_statuses(), true) && in_array("리뷰완료", review_statuses(), true));
+$badDates = review_bad_date_keys(array(
+    array("key" => "ok", "모집마감" => "2026-12-07"),
+    array("key" => "empty", "모집마감" => ""),
+    array("key" => "slash", "모집마감" => "2026/12/08"),
+    array("key" => "timed", "모집마감" => "2026-12-07 14:30"),
+), "모집마감");
+check("bad dates", $badDates === array("empty", "slash"));
+$linkWarnings = review_sheet_link_warnings(array(
+    array("key" => "gone", "캠페인없음" => true),
+    array("key" => "gone", "캠페인없음" => true),
+    array("key" => "kept", "캠페인없음" => false),
+));
+check("missing campaign warning", count($linkWarnings) === 1 && strpos($linkWarnings[0], "gone") !== false && strpos($linkWarnings[0], "kept") === false);
 check("imminent inside", review_is_imminent("2026-12-10", $today) === true);
 check("imminent outside", review_is_imminent("2026-12-11", $today) === false);
 check("imminent past", review_is_imminent("2026-12-06", $today) === false);

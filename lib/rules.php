@@ -225,5 +225,5 @@ function review_types() {
 }
 
 function review_statuses() {
-    return array("대기", "승인", "반려", "마감", "실패");
+    return array("대기", "승인", "검수중", "리뷰완료", "반려", "마감", "실패");
 }

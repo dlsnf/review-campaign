@@ -202,6 +202,54 @@ function review_present_applications($rows, $campaigns, $today) {
     return $out;
 }
 
+function review_warning_keys($keys) {
+    $shown = array_slice($keys, 0, 8);
+    $text = implode(", ", $shown);
+    $extra = count($keys) - count($shown);
+    if ($extra > 0) $text .= " 외 " . $extra . "개";
+    return $text;
+}
+
+function review_sheet_link_warnings($applications) {
+    $keys = array();
+    foreach ($applications as $row) {
+        if (empty($row["캠페인없음"])) continue;
+        $key = isset($row["key"]) ? (string) $row["key"] : "";
+        if ($key === "" || isset($keys[$key])) continue;
+        $keys[$key] = true;
+    }
+    if (!$keys) return array();
+    $list = array_keys($keys);
+    return array("신청현황에만 있고 캠페인에 같은 key가 없습니다. " . count($list) . "개: " . review_warning_keys($list));
+}
+
+function review_bad_date_keys($rows, $field) {
+    $keys = array();
+    foreach ($rows as $row) {
+        $raw = isset($row[$field]) ? $row[$field] : "";
+        if (review_parse_kst_date($raw) !== null) continue;
+        $key = isset($row["key"]) ? (string) $row["key"] : "";
+        if ($key === "" || isset($keys[$key])) continue;
+        $keys[$key] = true;
+    }
+    return array_keys($keys);
+}
+
+function review_sheet_date_warnings($campaigns, $applications) {
+    $fields = array(
+        array($campaigns, "모집마감", "캠페인 모집마감"),
+        array($applications, "신청일시", "신청현황 신청일시"),
+        array($applications, "리뷰마감", "신청현황 리뷰마감"),
+    );
+    $warnings = array();
+    foreach ($fields as $item) {
+        $keys = review_bad_date_keys($item[0], $item[1]);
+        if (!$keys) continue;
+        $warnings[] = $item[2] . ": 비어 있거나 YYYY-MM-DD가 아닌 key " . count($keys) . "개: " . review_warning_keys($keys);
+    }
+    return $warnings;
+}
+
 function review_read_all($refresh) {
     $config = review_config();
     $cache = review_cache_file("sheet-cache.json");
@@ -221,9 +269,12 @@ function review_read_all($refresh) {
     $statuses = review_objects_from_values($statusValues, review_status_headers());
     $today = (new DateTime("now", new DateTimeZone("Asia/Seoul")))->format("Y-m-d");
     $campaignRows = review_present_campaigns($campaigns["rows"], $today);
+    $applicationRows = review_present_applications($statuses["rows"], $campaignRows, $today);
     $warnings = array();
     if ($campaigns["blank"] > 0) $warnings[] = "캠페인에 key가 비어 있는 행이 " . $campaigns["blank"] . "개 있습니다.";
     if ($statuses["blank"] > 0) $warnings[] = "신청현황에 key가 비어 있는 행이 " . $statuses["blank"] . "개 있습니다.";
+    $warnings = array_merge($warnings, review_sheet_link_warnings($applicationRows));
+    $warnings = array_merge($warnings, review_sheet_date_warnings($campaigns["rows"], $statuses["rows"]));
     $genderNames = array();
     foreach ($campaignRows as $row) {
         if (isset($row["캐릭터"])) $genderNames[] = $row["캐릭터"];
@@ -241,7 +292,7 @@ function review_read_all($refresh) {
         "warnings" => $warnings,
         "genders" => review_character_gender(),
         "campaigns" => $campaignRows,
-        "applications" => review_present_applications($statuses["rows"], $campaignRows, $today),
+        "applications" => $applicationRows,
     );
     review_write_cache_json($cache, array("at" => time(), "payload" => $payload));
     return $payload;
