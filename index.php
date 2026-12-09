@@ -69,7 +69,7 @@ function review_skeletons($count) {
       <div class="tabs" id="decisionTabs" role="tablist" aria-label="결정">
         <div class="tabbar-main">
           <button type="button" class="tab is-on" role="tab" data-decision="미결정" data-label="미결정" aria-selected="true" aria-controls="candidates">미결정 <span class="tab-spin" aria-hidden="true"></span></button>
-          <button type="button" class="tab" role="tab" data-decision="선정" data-label="선정된 리스트" aria-selected="false" aria-controls="candidates">선정된 리스트 <span class="tab-spin" aria-hidden="true"></span></button>
+          <button type="button" class="tab" role="tab" data-decision="선정" data-label="선정됨" aria-selected="false" aria-controls="candidates">선정됨 <span class="tab-spin" aria-hidden="true"></span></button>
           <button type="button" class="tab" role="tab" data-decision="검수중" data-label="검수중" aria-selected="false" aria-controls="candidates">검수중 <span class="tab-spin" aria-hidden="true"></span></button>
           <button type="button" class="tab" role="tab" data-decision="리뷰완료" data-label="리뷰완료" aria-selected="false" aria-controls="candidates">리뷰완료 <span class="tab-spin" aria-hidden="true"></span></button>
         </div>
@@ -131,6 +131,6 @@ function review_skeletons($count) {
   </main>
   <script src="js/lock-scale.js"></script>
   <script src="js/facts.js"></script>
-  <script src="js/app.js?v=6"></script>
+  <script src="js/app.js?v=7"></script>
 </body>
 </html>

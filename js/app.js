@@ -1478,7 +1478,7 @@
   }
 
   function headingFor(tab) {
-    if (tab === "선정") return "선정된 리스트";
+    if (tab === "선정") return "선정됨";
     if (tab === "검수중") return "검수중";
     if (tab === "리뷰완료") return "리뷰완료";
     if (tab === "신청전") return "신청 전";
