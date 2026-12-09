@@ -20,7 +20,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html { background: var(--bg); overflow-x: clip; }
+html { background: var(--bg); overflow-x: clip; touch-action: pan-x pan-y; }
 
 body {
   margin: 0;
@@ -183,6 +183,38 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
 .panel { margin: 22px 0 32px; }
 .section-head { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
 .section-head h2 { font-size: 22px; }
+.head-row { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.head-row h2 { margin: 0; }
+.sort-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--muted-strong);
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.sort-box select {
+  min-height: 40px;
+  max-width: 46vw;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  padding: 0 12px;
+  font-size: 16px;
+}
+.tab-spin {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-left: 2px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: accept-spin 0.7s linear infinite;
+}
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .tab {
   min-height: 44px;
@@ -207,6 +239,7 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
   font-size: 14px;
   font-weight: 650;
 }
+.filters select, .filters input[type="search"] { font-size: 16px; }
 .filters select, .filters input[type="search"], .btn {
   min-height: 44px;
   border-radius: 12px;
@@ -292,6 +325,7 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
 @keyframes sk-shine { to { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) {
   .sk::after { animation: none; }
+  .tab-spin { animation: none; }
   .decision-dock .is-loading::after { animation: none; }
   .pull-refresh.is-snap .pull-refresh-pill { transition: none; }
 }

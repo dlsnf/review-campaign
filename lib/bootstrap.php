@@ -186,7 +186,21 @@ function review_loose_secret_warning() {
 }
 
 function review_session_lifetime() {
-    return 12 * 3600;
+    return 30 * 24 * 3600;
+}
+
+function review_touch_session_cookie() {
+    if (headers_sent() || session_status() !== PHP_SESSION_ACTIVE) return;
+    $params = session_get_cookie_params();
+    $path = isset($params["path"]) && is_string($params["path"]) && $params["path"] !== "" ? $params["path"] : "/";
+    $same = isset($params["samesite"]) && is_string($params["samesite"]) && $params["samesite"] !== "" ? $params["samesite"] : "Lax";
+    setcookie(session_name(), session_id(), array(
+        "expires" => time() + review_session_lifetime(),
+        "path" => $path,
+        "secure" => !empty($params["secure"]),
+        "httponly" => !empty($params["httponly"]),
+        "samesite" => $same,
+    ));
 }
 
 function review_session_start() {
@@ -263,9 +277,9 @@ function review_logged_in() {
     $now = time();
     $started = (int) $_SESSION["login_at"];
     $seen = isset($_SESSION["seen"]) ? (int) $_SESSION["seen"] : $started;
-    if ($started < $now - review_session_lifetime()) return false;
-    if ($seen < $now - (4 * 3600)) return false;
+    if ($seen < $now - review_session_lifetime()) return false;
     $_SESSION["seen"] = $now;
+    review_touch_session_cookie();
     return true;
 }
 
@@ -391,7 +405,7 @@ function review_text_page($status, $title, $body) {
         header("Content-Type: text/html; charset=utf-8");
         header("Cache-Control: no-store");
     }
-    echo "<!DOCTYPE html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"robots\" content=\"noindex\"><title>";
+    echo "<!DOCTYPE html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no\"><meta name=\"robots\" content=\"noindex\"><title>";
     echo review_h($title);
     echo "</title><link rel=\"stylesheet\" href=\"";
     echo review_h(review_base_path() . "css/style.css");
@@ -401,7 +415,9 @@ function review_text_page($status, $title, $body) {
     echo review_h($body);
     echo "</p><p><a href=\"";
     echo review_h(review_base_path() . "login.php");
-    echo "\">로그인으로</a></p></main></body></html>";
+    echo "\">로그인으로</a></p></main><script src=\"";
+    echo review_h(review_base_path() . "js/lock-scale.js");
+    echo "\"></script></body></html>";
     exit;
 }
 

@@ -20,6 +20,7 @@ function check($name, $condition) {
 }
 
 $today = "2026-12-07";
+check("session lasts 30 days", review_session_lifetime() === 30 * 24 * 3600);
 check("dday today", review_dday_label("2026-12-07", $today) === "D-Day");
 check("dday future", review_dday_label("2026-12-10", $today) === "D-3");
 check("dday past", review_dday_label("2026-12-06", $today) === "D+1");

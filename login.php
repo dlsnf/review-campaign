@@ -33,7 +33,7 @@ $message = isset($messages[$code]) ? $messages[$code] : "";
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
   <meta name="theme-color" content="#07070f">
   <title>로그인 · 리뷰체험단</title>
@@ -64,5 +64,6 @@ $message = isset($messages[$code]) ? $messages[$code] : "";
       </div>
     </section>
   </div>
+  <script src="js/lock-scale.js"></script>
 </body>
 </html>

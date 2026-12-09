@@ -22,6 +22,7 @@
   var genderMap = {};
   var genderTab = "";
   var appGenderTab = "";
+  var listReady = false;
 
   function scrollToTop() {
     if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -765,18 +766,28 @@
     }
   }
 
+  function groupAppStamp(group, mode) {
+    var today = todayIso();
+    var best = "";
+    group.members.forEach(function (row) {
+      var list = state.appByKey[row.key] || [];
+      list.forEach(function (app) {
+        var stamp = mode === "picked" ? facts.selectedStamp(app) : facts.registeredStamp(app, today);
+        if (stamp > best) best = stamp;
+      });
+    });
+    return best;
+  }
+
   function sortedGroups(groups) {
     var mode = document.getElementById("sortCampaign").value;
-    var byCollected = mode === "collected" || mode === "picked" || mode === "registered";
     return groups.slice().sort(function (a, b) {
-      if (mode === "title") return String(a.title).localeCompare(String(b.title), "ko");
-      if (byCollected) {
-        var collected = newestFirst(a.collected, b.collected);
-        if (collected) return collected;
-      } else if (a.sortKey !== b.sortKey) {
-        return a.sortKey < b.sortKey ? -1 : 1;
-      }
-      return String(a.title).localeCompare(String(b.title), "ko");
+      var title = String(a.title).localeCompare(String(b.title), "ko");
+      if (mode === "title") return title;
+      if (mode === "picked" || mode === "registered") return newestFirst(groupAppStamp(a, mode), groupAppStamp(b, mode)) || title;
+      if (mode === "collected") return newestFirst(a.collected, b.collected) || title;
+      if (a.sortKey !== b.sortKey) return a.sortKey < b.sortKey ? -1 : 1;
+      return title;
     });
   }
 
@@ -1351,6 +1362,24 @@
     return card;
   }
 
+  function headingFor(tab) {
+    if (tab === "선정") return "선정된 리스트";
+    if (tab === "리뷰완료") return "리뷰완료";
+    if (tab === "신청전") return "신청 전";
+    return "후보";
+  }
+
+  function paintTabLoading() {
+    document.querySelectorAll("#decisionTabs .tab[data-decision]").forEach(function (tab) {
+      var label = tab.getAttribute("data-label") || "";
+      tab.textContent = label + " ";
+      var spin = el("span", "tab-spin");
+      spin.setAttribute("aria-hidden", "true");
+      tab.appendChild(spin);
+    });
+    syncFilterToggle();
+  }
+
   function showSkeletons() {
     ["candidates", "applications"].forEach(function (id) {
       var box = document.getElementById(id);
@@ -1360,8 +1389,11 @@
       var i;
       for (i = 0; i < 3; i += 1) box.appendChild(skeletonCard());
     });
+    var heading = document.getElementById("candidateHeading");
+    if (heading) heading.textContent = headingFor(decisionTab);
     var asof = document.getElementById("asof");
     if (asof) asof.textContent = "목록을 불러오는 중입니다.";
+    paintTabLoading();
   }
 
   function showLoadError(message) {
@@ -1373,6 +1405,9 @@
     });
     var box = document.getElementById("candidates");
     if (box) box.appendChild(el("p", "empty", message));
+    document.querySelectorAll("#decisionTabs .tab[data-decision]").forEach(function (tab) {
+      tab.textContent = tab.getAttribute("data-label") || "";
+    });
   }
 
   function showList(id, rows, builder, emptyText) {
@@ -1381,17 +1416,30 @@
     appendPage(id);
   }
 
-  function sortedApplications(rows) {
+  function linkedCollected(row, map) {
+    var linked = map[row.key];
+    if (linked && linked["수집일순"]) return linked["수집일순"];
+    return String(row["신청일시"] || "").slice(0, 10);
+  }
+
+  function linkedDeadlineKey(row, map) {
+    var linked = map[row.key];
+    if (linked) return facts.deadlineSortKey(linked["모집마감일"] || "", !!linked["마감지남"]);
+    return facts.deadlineSortKey(row["리뷰마감일"] || "", false);
+  }
+
+  function sortedApplications(rows, map) {
     var mode = document.getElementById("sortCampaign").value;
     var today = todayIso();
+    var linked = map || {};
     return rows.slice().sort(function (a, b) {
       var title = String(a["제목"] || a.key).localeCompare(String(b["제목"] || b.key), "ko");
       if (mode === "title") return title;
       if (mode === "picked") return newestFirst(facts.selectedStamp(a), facts.selectedStamp(b)) || title;
       if (mode === "registered") return newestFirst(facts.registeredStamp(a, today), facts.registeredStamp(b, today)) || title;
-      if (mode === "collected") return newestFirst(a["신청일시"], b["신청일시"]) || title;
-      var ad = a["리뷰마감일"] || "9999-99-99";
-      var bd = b["리뷰마감일"] || "9999-99-99";
+      if (mode === "collected") return newestFirst(linkedCollected(a, linked), linkedCollected(b, linked)) || title;
+      var ad = linkedDeadlineKey(a, linked);
+      var bd = linkedDeadlineKey(b, linked);
       if (ad !== bd) return ad < bd ? -1 : 1;
       return title;
     });
@@ -1425,6 +1473,10 @@
   }
 
   function render() {
+    if (!listReady) {
+      showSkeletons();
+      return;
+    }
     ["candidates", "applications"].forEach(function (id) {
       var box = document.getElementById(id);
       if (box) box.removeAttribute("aria-busy");
@@ -1445,7 +1497,7 @@
       var picked = sortedApplications(state.applications.filter(function (row) {
         if (!matchesApp(row, gender, platform, type, query, map)) return false;
         return decisionTab === "선정" ? isSelected(row) : isReviewDone(row);
-      }));
+      }), map);
       var emptyPicked = decisionTab === "선정" ? "선정된 신청이 없습니다." : "리뷰를 마친 신청이 없습니다.";
       showList("candidates", picked, applicationCard, emptyPicked);
     } else {
@@ -1469,6 +1521,7 @@
   function load(refresh) {
     var button = document.getElementById("refresh");
     button.disabled = true;
+    listReady = false;
     if (refresh) scrollToTop();
     showSkeletons();
     fetch("api/campaigns.php" + (refresh ? "?refresh=1" : ""), {
@@ -1488,6 +1541,7 @@
       if (!result.ok || !result.data || !result.data.ok) {
         var message = (result.data && result.data.error) || "목록을 불러오지 못했습니다.";
         say(message);
+        listReady = true;
         showLoadError(message);
         return;
       }
@@ -1497,6 +1551,7 @@
       state.warnings = (result.data.warnings || []).slice();
       state.fetchedAt = result.data.fetchedAt || "";
       noteUnknownGenders();
+      listReady = true;
       fillPlatforms();
       fillTypes();
       restoreSelect("filterPlatform", "platform");
@@ -1505,6 +1560,7 @@
     }).catch(function () {
       document.getElementById("asof").textContent = "불러오지 못했습니다.";
       say("목록을 불러오지 못했습니다.");
+      listReady = true;
       showLoadError("목록을 불러오지 못했습니다.");
     }).then(function () {
       button.disabled = false;
