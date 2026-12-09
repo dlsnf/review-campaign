@@ -152,9 +152,49 @@
     return (past ? "1" : "0") + iso;
   }
 
+  function statusCompact(row) {
+    return textOf((row || {})["상태"]).replace(/\s+/g, "");
+  }
+
+  function listBucket(row) {
+    var status = statusCompact(row);
+    if (status === "승인") return "선정";
+    if (status === "검수중") return "검수중";
+    if (status === "리뷰완료") return "리뷰완료";
+    return "";
+  }
+
   function isReviewDone(row) {
-    var status = textOf((row || {})["상태"]).replace(/\s+/g, "");
-    return status === "검수중" || status === "리뷰완료";
+    return statusCompact(row) === "리뷰완료";
+  }
+
+  function dateBeside(text, year, anchor, fromEnd) {
+    var raw = textOf(text);
+    var isos = raw.match(/\d{4}-\d{2}-\d{2}/g);
+    if (isos && isos.length) {
+      var iso = fromEnd ? isos[isos.length - 1] : isos[0];
+      var parsed = isoStamp(iso);
+      if (parsed) return parsed.slice(0, 10);
+    }
+    var slashes = raw.match(/\d{1,2}\s*\/\s*\d{1,2}/g);
+    if (!slashes || !slashes.length) return "";
+    return nearDate(fromEnd ? slashes[slashes.length - 1] : slashes[0], year, anchor);
+  }
+
+  function reviewCheckDate(row, today) {
+    var record = row || {};
+    var memo = textOf(record["메모"]);
+    var checked = isoStamp(record["상태확인일"]).slice(0, 10);
+    var anchor = checked || textOf(today).slice(0, 10);
+    var year = anchor.slice(0, 4);
+    var at = memo.indexOf("승인 예정");
+    if (at >= 0) {
+      var before = dateBeside(memo.slice(Math.max(0, at - 18), at), year, anchor, true);
+      var after = dateBeside(memo.slice(at + 5, at + 23), year, anchor, false);
+      var found = before || after;
+      if (found) return { kind: "예정", iso: found };
+    }
+    return { kind: "확인", iso: checked };
   }
 
   function pad2(value) {
@@ -252,6 +292,8 @@
     groupId: groupId,
     deadlineSortKey: deadlineSortKey,
     isReviewDone: isReviewDone,
+    listBucket: listBucket,
+    reviewCheckDate: reviewCheckDate,
     registeredStamp: registeredStamp,
     selectedStamp: selectedStamp
   };

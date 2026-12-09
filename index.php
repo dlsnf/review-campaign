@@ -70,6 +70,7 @@ function review_skeletons($count) {
         <div class="tabbar-main">
           <button type="button" class="tab is-on" role="tab" data-decision="미결정" data-label="미결정" aria-selected="true" aria-controls="candidates">미결정 <span class="tab-spin" aria-hidden="true"></span></button>
           <button type="button" class="tab" role="tab" data-decision="선정" data-label="선정된 리스트" aria-selected="false" aria-controls="candidates">선정된 리스트 <span class="tab-spin" aria-hidden="true"></span></button>
+          <button type="button" class="tab" role="tab" data-decision="검수중" data-label="검수중" aria-selected="false" aria-controls="candidates">검수중 <span class="tab-spin" aria-hidden="true"></span></button>
           <button type="button" class="tab" role="tab" data-decision="리뷰완료" data-label="리뷰완료" aria-selected="false" aria-controls="candidates">리뷰완료 <span class="tab-spin" aria-hidden="true"></span></button>
         </div>
         <div class="filter-panel" id="moreTabs" hidden>
@@ -95,7 +96,7 @@ function review_skeletons($count) {
     </div>
   </header>
   <main class="wrap">
-    <p id="banner" class="banner" role="status" hidden></p>
+    <div id="banner" class="banner" role="status" hidden></div>
     <section class="panel" aria-labelledby="candidateHeading">
       <div class="section-head head-row">
         <h2 id="candidateHeading">후보</h2>

@@ -261,6 +261,35 @@
     banner.textContent = message;
   }
 
+  var warningsOpen = false;
+
+  function paintWarnings(list) {
+    var banner = document.getElementById("banner");
+    if (!banner) return;
+    if (!list || !list.length) {
+      banner.hidden = true;
+      banner.textContent = "";
+      return;
+    }
+    banner.hidden = false;
+    banner.textContent = "";
+    var button = el("button", "warn-toggle", "경고 " + list.length + "건");
+    button.type = "button";
+    button.setAttribute("aria-expanded", warningsOpen ? "true" : "false");
+    var items = el("ul", "warn-list");
+    items.hidden = !warningsOpen;
+    list.forEach(function (text) {
+      items.appendChild(el("li", "", text));
+    });
+    button.addEventListener("click", function () {
+      warningsOpen = !warningsOpen;
+      items.hidden = !warningsOpen;
+      button.setAttribute("aria-expanded", warningsOpen ? "true" : "false");
+    });
+    banner.appendChild(button);
+    banner.appendChild(items);
+  }
+
   var limitDialog = null;
   var limitKeyHandler = null;
 
@@ -311,8 +340,9 @@
   }
 
   function badgeClass(value) {
-    if (value === "수락" || value === "승인") return "badge is-ok";
-    if (value === "거절" || value === "반려" || value === "실패") return "badge is-no";
+    var compact = String(value || "").replace(/\s+/g, "");
+    if (compact === "수락" || compact === "승인" || compact === "리뷰완료") return "badge is-ok";
+    if (compact === "거절" || compact === "반려" || compact === "실패") return "badge is-no";
     return "badge is-wait";
   }
 
@@ -327,7 +357,7 @@
   }
 
   function sortBucket(tab) {
-    if (tab === "선정") return "picked";
+    if (tab === "선정" || tab === "검수중") return "picked";
     if (tab === "리뷰완료") return "registered";
     return "campaign";
   }
@@ -353,7 +383,7 @@
       var node = document.getElementById(pair[0]);
       if (node && typeof saved[pair[1]] === "string") node.value = saved[pair[1]];
     });
-    var known = { "수락": 1, "거절": 1, "전체": 1, "선정": 1, "리뷰완료": 1, "신청전": 1 };
+    var known = { "수락": 1, "거절": 1, "전체": 1, "선정": 1, "검수중": 1, "리뷰완료": 1, "신청전": 1 };
     if (known[saved.decision]) decisionTab = saved.decision;
     if (saved.gender === "남" || saved.gender === "여") genderTab = saved.gender;
     if (saved.appGender === "남" || saved.appGender === "여") appGenderTab = saved.appGender;
@@ -523,6 +553,11 @@
     var checked = monthDay(app["상태확인일"]);
     var review = reviewBit(app);
     if (compact === "승인") return review ? "승인 · " + review : "승인";
+    if (compact === "검수중") {
+      var check = facts.reviewCheckDate(app, todayIso());
+      var when = check.kind === "예정" && check.iso ? "승인 예정 " + monthDay(check.iso) : (checked ? "상태확인 " + checked : "날짜 없음");
+      return "검수중 · " + when + (review ? " · " + review : "");
+    }
     if (isReviewDone(app)) return review ? (status || "리뷰완료") + " · " + review : (status || "리뷰완료");
     if (compact === "대기") {
       var waiting = "수락 · 신청 대기";
@@ -1018,7 +1053,7 @@
         var anchor = saved[saved.length - 1];
         if (!anchor || !syncDecisionCard(anchor)) render();
         else paintChrome();
-        say(state.warnings.join(" "));
+        paintWarnings(state.warnings);
         return;
       }
       var key = pending.shift();
@@ -1299,8 +1334,14 @@
     addTitle(body, row["플랫폼"], row["제목"] || row.key);
     addOfferAndGuide(body, row);
     addCharacterLine(body, row["캐릭터"], row["링크"]);
-    addLine(body, "신청일시", row["신청일시"]);
-    addLine(body, "상태확인일", row["상태확인일"]);
+    addLine(body, "신청일시", String(row["신청일시"] || "").trim() || "신청일 모름");
+    if (String(row["상태"] || "").replace(/\s+/g, "") === "검수중") {
+      var check = facts.reviewCheckDate(row, todayIso());
+      if (check.kind === "예정" && check.iso) addLine(body, "승인 예정", monthDay(check.iso));
+      else addLine(body, "상태확인일", check.iso ? monthDay(check.iso) : (row["상태확인일"] || "없음"));
+    } else {
+      addLine(body, "상태확인일", row["상태확인일"]);
+    }
     if (row["리뷰마감일"]) addLine(body, "리뷰마감", monthDay(row["리뷰마감일"]) + (row["리뷰디데이"] ? " (" + row["리뷰디데이"] + ")" : ""));
     else addLine(body, "리뷰마감", row["리뷰마감"]);
     addClamp(body, "메모", row["메모"]);
@@ -1364,6 +1405,7 @@
 
   function headingFor(tab) {
     if (tab === "선정") return "선정된 리스트";
+    if (tab === "검수중") return "검수중";
     if (tab === "리뷰완료") return "리뷰완료";
     if (tab === "신청전") return "신청 전";
     return "후보";
@@ -1428,6 +1470,14 @@
     return facts.deadlineSortKey(row["리뷰마감일"] || "", false);
   }
 
+  function pickedStamp(row, today) {
+    if (String((row || {})["상태"] || "").replace(/\s+/g, "") === "검수중") {
+      var check = facts.reviewCheckDate(row, today);
+      return check.iso || "";
+    }
+    return facts.selectedStamp(row);
+  }
+
   function sortedApplications(rows, map) {
     var mode = document.getElementById("sortCampaign").value;
     var today = todayIso();
@@ -1435,7 +1485,7 @@
     return rows.slice().sort(function (a, b) {
       var title = String(a["제목"] || a.key).localeCompare(String(b["제목"] || b.key), "ko");
       if (mode === "title") return title;
-      if (mode === "picked") return newestFirst(facts.selectedStamp(a), facts.selectedStamp(b)) || title;
+      if (mode === "picked") return newestFirst(pickedStamp(a, today), pickedStamp(b, today)) || title;
       if (mode === "registered") return newestFirst(facts.registeredStamp(a, today), facts.registeredStamp(b, today)) || title;
       if (mode === "collected") return newestFirst(linkedCollected(a, linked), linkedCollected(b, linked)) || title;
       var ad = linkedDeadlineKey(a, linked);
@@ -1457,10 +1507,10 @@
       var value = tab.getAttribute("data-decision");
       var label = tab.getAttribute("data-label") || value;
       var total;
-      if (value === "선정" || value === "리뷰완료") {
+      if (value === "선정" || value === "검수중" || value === "리뷰완료") {
         total = count(state.applications, function (row) {
           if (!matchesApp(row, character, platform, type, query, map)) return false;
-          return value === "선정" ? isSelected(row) : isReviewDone(row);
+          return facts.listBucket(row) === value;
         });
       } else {
         total = count(groups, function (group) {
@@ -1492,13 +1542,13 @@
     var groups = buildGroups(state.campaigns);
     paintDecisionTabs(groups, gender, platform, type, query, map);
     var heading = document.getElementById("candidateHeading");
-    if (decisionTab === "선정" || decisionTab === "리뷰완료") {
-      heading.textContent = decisionTab === "선정" ? "선정된 리스트" : "리뷰완료";
+    if (decisionTab === "선정" || decisionTab === "검수중" || decisionTab === "리뷰완료") {
+      heading.textContent = headingFor(decisionTab);
       var picked = sortedApplications(state.applications.filter(function (row) {
         if (!matchesApp(row, gender, platform, type, query, map)) return false;
-        return decisionTab === "선정" ? isSelected(row) : isReviewDone(row);
+        return facts.listBucket(row) === decisionTab;
       }), map);
-      var emptyPicked = decisionTab === "선정" ? "선정된 신청이 없습니다." : "리뷰를 마친 신청이 없습니다.";
+      var emptyPicked = decisionTab === "선정" ? "선정된 신청이 없습니다." : (decisionTab === "검수중" ? "검수중인 신청이 없습니다." : "리뷰를 마친 신청이 없습니다.");
       showList("candidates", picked, applicationCard, emptyPicked);
     } else {
       heading.textContent = decisionTab === "신청전" ? "신청 전" : "후보";
@@ -1515,7 +1565,7 @@
       return queryMatch(row, query);
     });
     showList("applications", apps, applicationCard, "조건에 맞는 신청이 없습니다.");
-    say(state.warnings.join(" "));
+    paintWarnings(state.warnings);
   }
 
   function load(refresh) {
@@ -1704,7 +1754,7 @@
       if (!syncDecisionCard(key)) render();
       else paintChrome();
       if (done) done(true);
-      else say(state.warnings.join(" "));
+      else paintWarnings(state.warnings);
     }).catch(function () {
       busy[key] = false;
       locked.forEach(function (button) {

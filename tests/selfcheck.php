@@ -42,6 +42,33 @@ $linkWarnings = review_sheet_link_warnings(array(
     array("key" => "kept", "캠페인없음" => false),
 ));
 check("missing campaign warning", count($linkWarnings) === 1 && strpos($linkWarnings[0], "gone") !== false && strpos($linkWarnings[0], "kept") === false);
+function warning_keys($warnings, $label) {
+    foreach ($warnings as $text) {
+        if (strpos($text, $label) !== 0) continue;
+        $pos = strrpos($text, ": ");
+        if ($pos === false) return array();
+        $tail = preg_replace('/ 외 \d+개$/', '', substr($text, $pos + 2));
+        return array_map("trim", explode(",", $tail));
+    }
+    return array();
+}
+$dateWarnings = review_sheet_date_warnings(array(
+    array("key" => "reject-bad", "결정" => "거절", "모집마감" => ""),
+    array("key" => "accepted-applied", "결정" => "수락", "모집마감" => "2026/12/01"),
+    array("key" => "accepted-open", "결정" => "수락", "모집마감" => ""),
+    array("key" => "accepted-ok", "결정" => "수락", "모집마감" => "2026-12-07 14:30"),
+    array("key" => "undecided", "결정" => "", "모집마감" => "2026/01/01"),
+), array(
+    array("key" => "accepted-applied", "상태" => "승인", "신청일시" => "", "리뷰마감" => ""),
+    array("key" => "reviewing", "상태" => "검수중", "신청일시" => "2026/12/07", "리뷰마감" => ""),
+    array("key" => "reviewing-spaced", "상태" => "검 수 중", "신청일시" => "2026-12-07 14:30", "리뷰마감" => "곧"),
+    array("key" => "done", "상태" => "리뷰완료", "신청일시" => "2026-12-07 14:30", "리뷰마감" => ""),
+    array("key" => "rejected-app", "상태" => "반려", "신청일시" => "", "리뷰마감" => "nope"),
+    array("key" => "waiting", "상태" => "대기", "신청일시" => "12/7", "리뷰마감" => ""),
+));
+check("recruit date only before apply", warning_keys($dateWarnings, "캠페인 모집마감") === array("accepted-open"));
+check("applied time skips blank", warning_keys($dateWarnings, "신청현황 신청일시") === array("reviewing", "waiting"));
+check("review due only open statuses", warning_keys($dateWarnings, "신청현황 리뷰마감") === array("accepted-applied", "reviewing", "reviewing-spaced"));
 check("imminent inside", review_is_imminent("2026-12-10", $today) === true);
 check("imminent outside", review_is_imminent("2026-12-11", $today) === false);
 check("imminent past", review_is_imminent("2026-12-06", $today) === false);

@@ -235,17 +235,54 @@ function review_bad_date_keys($rows, $field) {
     return array_keys($keys);
 }
 
+function review_date_unusable($raw, $emptyCounts) {
+    $trimmed = trim((string) $raw);
+    if ($trimmed === "") return $emptyCounts;
+    return review_parse_kst_date($trimmed) === null;
+}
+
 function review_sheet_date_warnings($campaigns, $applications) {
-    $fields = array(
-        array($campaigns, "모집마감", "캠페인 모집마감"),
-        array($applications, "신청일시", "신청현황 신청일시"),
-        array($applications, "리뷰마감", "신청현황 리뷰마감"),
-    );
+    $applied = array();
+    foreach ($applications as $row) {
+        $key = isset($row["key"]) ? (string) $row["key"] : "";
+        if ($key !== "") $applied[$key] = true;
+    }
+    $recruit = array();
+    foreach ($campaigns as $row) {
+        $decision = isset($row["결정"]) ? trim((string) $row["결정"]) : "";
+        if ($decision !== "수락") continue;
+        $key = isset($row["key"]) ? (string) $row["key"] : "";
+        if ($key === "" || isset($applied[$key]) || isset($recruit[$key])) continue;
+        $raw = isset($row["모집마감"]) ? $row["모집마감"] : "";
+        if (!review_date_unusable($raw, true)) continue;
+        $recruit[$key] = true;
+    }
+    $appliedAt = array();
+    $reviewDue = array();
+    foreach ($applications as $row) {
+        $key = isset($row["key"]) ? (string) $row["key"] : "";
+        if ($key === "") continue;
+        $appliedRaw = isset($row["신청일시"]) ? $row["신청일시"] : "";
+        if (!isset($appliedAt[$key]) && review_date_unusable($appliedRaw, false)) $appliedAt[$key] = true;
+        $status = isset($row["상태"]) ? preg_replace('/\s+/u', '', trim((string) $row["상태"])) : "";
+        if ($status !== "승인" && $status !== "검수중") continue;
+        if (isset($reviewDue[$key])) continue;
+        $dueRaw = isset($row["리뷰마감"]) ? $row["리뷰마감"] : "";
+        if (!review_date_unusable($dueRaw, true)) continue;
+        $reviewDue[$key] = true;
+    }
     $warnings = array();
-    foreach ($fields as $item) {
-        $keys = review_bad_date_keys($item[0], $item[1]);
-        if (!$keys) continue;
-        $warnings[] = $item[2] . ": 비어 있거나 YYYY-MM-DD가 아닌 key " . count($keys) . "개: " . review_warning_keys($keys);
+    if ($recruit) {
+        $list = array_keys($recruit);
+        $warnings[] = "캠페인 모집마감: 비어 있거나 YYYY-MM-DD가 아닌 key " . count($list) . "개: " . review_warning_keys($list);
+    }
+    if ($appliedAt) {
+        $list = array_keys($appliedAt);
+        $warnings[] = "신청현황 신청일시: YYYY-MM-DD가 아닌 key " . count($list) . "개: " . review_warning_keys($list);
+    }
+    if ($reviewDue) {
+        $list = array_keys($reviewDue);
+        $warnings[] = "신청현황 리뷰마감: 비어 있거나 YYYY-MM-DD가 아닌 key " . count($list) . "개: " . review_warning_keys($list);
     }
     return $warnings;
 }
