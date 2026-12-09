@@ -369,7 +369,6 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
 .platform-name { margin: 0 0 2px; color: var(--muted-strong); font-size: 13px; font-weight: 700; }
 .summary-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
 .summary { flex: 1 1 160px; margin: 0; color: #d7d7e2; font-size: 13px; line-height: 1.45; font-weight: 700; }
-.review-head { flex: 0 0 auto; margin: 0; color: #d7d7e2; font-size: 13px; line-height: 1.45; font-weight: 700; }
 .picks { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
 .pick {
   display: inline-flex;
@@ -600,7 +599,7 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
   font-weight: 700;
 }
 .badge.is-wait { background: rgba(245, 166, 35, 0.16); color: #f6c56a; }
-.badge.is-blue { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+.badge.is-blue { background: #2563eb; color: #fff; }
 .badge.is-ok { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; }
 .badge.is-no { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
 .line { margin: 0; color: var(--muted-strong); font-size: 15px; line-height: 1.5; }

@@ -1405,12 +1405,15 @@
     if (row["상태"]) badges.appendChild(el("span", badgeClass(row["상태"]), row["상태"]));
     if (!reviewing && row["리뷰디데이"]) badges.appendChild(el("span", "badge", "리뷰 " + row["리뷰디데이"]));
     if (badges.childNodes.length) body.appendChild(badges);
-    if (reviewing) body.appendChild(el("p", "review-head", reviewHeadLine(row)));
     addTitle(body, row["플랫폼"], row["제목"] || row.key);
     addOfferAndGuide(body, row);
     addCharacterLine(body, row["캐릭터"], row["링크"]);
     addLine(body, "신청일시", String(row["신청일시"] || "").trim() || "신청일 모름");
-    if (!reviewing) {
+    if (reviewing) {
+      var check = facts.reviewCheckDate(row, todayIso());
+      addLine(body, "제출", monthDay(row["상태확인일"]) || row["상태확인일"] || "없음");
+      if (check.kind === "예정" && check.iso) addLine(body, "승인 예정", monthDay(check.iso));
+    } else {
       addLine(body, "상태확인일", row["상태확인일"]);
       if (row["리뷰마감일"]) addLine(body, "리뷰마감", monthDay(row["리뷰마감일"]) + (row["리뷰디데이"] ? " (" + row["리뷰디데이"] + ")" : ""));
       else addLine(body, "리뷰마감", row["리뷰마감"]);
