@@ -1301,7 +1301,7 @@
   }
 
   function pairKeyList(group) {
-    if (!group) return [];
+    if (!group || typeof facts.buyRequired !== "function" || typeof facts.pairKeys !== "function") return [];
     var rows = [];
     ["남", "여"].forEach(function (gender) {
       genderedRows(group.id, gender).forEach(function (row) {
@@ -1319,7 +1319,7 @@
   function pairButton(group, decision, spinning) {
     var accept = decision === "수락";
     var label = accept ? "둘 다 수락" : "둘 다 거절";
-    var button = el("button", "btn pair " + (accept ? "pair-accept btn-primary" : "pair-reject"), label);
+    var button = el("button", "btn pair " + (accept ? "pair-accept" : "pair-reject"), label);
     button.type = "button";
     button.setAttribute("data-choice", accept ? "pair-accept" : "pair-reject");
     button.setAttribute("aria-label", label);
@@ -1331,7 +1331,7 @@
     button.addEventListener("click", function () {
       if (button.disabled || pairFlight) return;
       var live = pairKeyList(group);
-      if (!facts.claimPair(pairFlight, live, busy)) return;
+      if (typeof facts.claimPair !== "function" || !facts.claimPair(pairFlight, live, busy)) return;
       sendPair(group.id, live, decision);
     });
     return button;
@@ -1545,7 +1545,13 @@
     var end = typeof IntersectionObserver === "function" ? Math.min(rows.length, start + pageSize) : rows.length;
     if (start === 0) box.textContent = "";
     var i;
-    for (i = start; i < end; i += 1) box.appendChild(queue.builder(rows[i]));
+    for (i = start; i < end; i += 1) {
+      try {
+        box.appendChild(queue.builder(rows[i]));
+      } catch (error) {
+        box.appendChild(el("p", "empty", "이 카드를 표시하지 못했습니다."));
+      }
+    }
     shown[id] = end;
     var old = box.querySelector(".more-sentinel");
     if (old) old.remove();

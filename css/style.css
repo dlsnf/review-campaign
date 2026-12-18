@@ -495,12 +495,20 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
   color: transparent;
 }
 .decision-dock .pair { font-size: 16px; padding: 0 8px; }
+.decision-dock .pair-accept,
+.decision-dock .pair-accept:hover {
+  background: #148f64;
+  border-color: transparent;
+  color: #fff;
+}
+.decision-dock .pair-accept:hover { background: #0f7350; }
 .decision-dock .pair-reject,
 .decision-dock .pair-reject:hover {
   background: transparent;
-  border-color: var(--border-strong);
-  color: var(--fg);
+  border-color: #3dbe8a;
+  color: #b7f7de;
 }
+.decision-dock .pair-reject:hover { background: rgba(52, 211, 153, 0.16); }
 .decision-dock .pair.is-loading,
 .decision-dock .pair.is-loading:hover,
 .decision-dock .pair-reject.is-loading,
