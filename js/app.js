@@ -10,6 +10,7 @@
   var batch = {};
   var held = {};
   var pairFlight = false;
+  var pairSession = {};
   var decisionTab = "미결정";
   var pageSize = 18;
   var shown = { candidates: 0, applications: 0 };
@@ -1300,9 +1301,9 @@
     return row;
   }
 
-  function pairKeyList(group) {
-    if (!group || typeof facts.buyRequired !== "function" || typeof facts.pairKeys !== "function") return [];
+  function pairRows(group) {
     var rows = [];
+    if (!group) return rows;
     ["남", "여"].forEach(function (gender) {
       genderedRows(group.id, gender).forEach(function (row) {
         rows.push({
@@ -1313,7 +1314,36 @@
         });
       });
     });
-    return facts.pairKeys(rows, facts.buyRequired(group.kind));
+    return rows;
+  }
+
+  function pairKeyList(group) {
+    if (!group || typeof facts.buyRequired !== "function" || typeof facts.pairKeys !== "function") return [];
+    var rows = pairRows(group);
+    var buy = facts.buyRequired(group.kind);
+    var open = facts.pairKeys(rows, buy);
+    if (open.length) return open;
+    if (typeof facts.pairSameKeys !== "function") return [];
+    var same = facts.pairSameKeys(rows, buy);
+    if (same.length < 2) return [];
+    var i;
+    for (i = 0; i < same.length; i += 1) {
+      if (!pairSession[same[i]]) return [];
+    }
+    return same;
+  }
+
+  function pairUniform(group, keys) {
+    var wanted = {};
+    keys.forEach(function (key) { wanted[key] = true; });
+    var found = null;
+    pairRows(group).forEach(function (row) {
+      if (!wanted[row.key]) return;
+      var decision = String(row.decision || "").replace(/^\s+|\s+$/g, "");
+      if (found === null) found = decision;
+      if (decision !== found) found = "";
+    });
+    return found || "";
   }
 
   function pairButton(group, decision, spinning) {
@@ -1323,6 +1353,7 @@
     button.type = "button";
     button.setAttribute("data-choice", accept ? "pair-accept" : "pair-reject");
     button.setAttribute("aria-label", label);
+    button.setAttribute("aria-pressed", pairUniform(group, pairKeyList(group)) === decision ? "true" : "false");
     if (spinning) {
       button.disabled = true;
       button.classList.add("is-loading");
@@ -1331,6 +1362,7 @@
     button.addEventListener("click", function () {
       if (button.disabled || pairFlight) return;
       var live = pairKeyList(group);
+      if (live.length < 2 || pairUniform(group, live) === decision) return;
       if (typeof facts.claimPair !== "function" || !facts.claimPair(pairFlight, live, busy)) return;
       sendPair(group.id, live, decision);
     });
@@ -1963,6 +1995,7 @@
         row["결정"] = decision;
       });
       keys.forEach(function (key) {
+        pairSession[key] = true;
         held[key] = decision === "거절" ? decisionTab : true;
       });
       if (!syncDecisionCard(keys[0])) render();
@@ -2073,6 +2106,7 @@
   });
   document.getElementById("refresh").addEventListener("click", function () {
     held = {};
+    pairSession = {};
     load(true);
   });
   document.getElementById("decisionTabs").addEventListener("click", function (event) {

@@ -151,8 +151,7 @@
     return textOf(kind).indexOf("구매평") !== -1;
   }
 
-  function pairKeys(rows, buy) {
-    if (buy) return [];
+  function pairBuckets(rows) {
     var buckets = { "남": [], "여": [] };
     var seen = {};
     (rows || []).forEach(function (row) {
@@ -164,15 +163,34 @@
       seen[key] = true;
       buckets[gender].push({ key: key, decision: textOf(row.decision).replace(/^\s+|\s+$/g, "") });
     });
+    return buckets;
+  }
+
+  function pairList(rows, buy, allow) {
+    if (buy) return [];
+    var buckets = pairBuckets(rows);
     if (!buckets["남"].length || !buckets["여"].length) return [];
     var all = buckets["남"].concat(buckets["여"]);
     var keys = [];
     var i;
     for (i = 0; i < all.length; i += 1) {
-      if (all[i].decision !== "") return [];
+      if (!allow(all[i].decision)) return [];
       keys.push(all[i].key);
     }
     return keys;
+  }
+
+  function pairKeys(rows, buy) {
+    return pairList(rows, buy, function (decision) { return decision === ""; });
+  }
+
+  function pairSameKeys(rows, buy) {
+    var decision = "";
+    return pairList(rows, buy, function (value) {
+      if (value !== "수락" && value !== "거절") return false;
+      if (!decision) decision = value;
+      return value === decision;
+    });
   }
 
   function claimPair(flight, keys, busy) {
@@ -347,6 +365,7 @@
     groupId: groupId,
     buyRequired: buyRequired,
     pairKeys: pairKeys,
+    pairSameKeys: pairSameKeys,
     claimPair: claimPair,
     deadlineSortKey: deadlineSortKey,
     isReviewDone: isReviewDone,

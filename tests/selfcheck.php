@@ -250,6 +250,18 @@ $pairAgain[1][12] = "수락";
 $pairAgain[2][12] = "수락";
 $pairSecond = pair_plan($pairAgain, array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
 check("pair duplicate click refused", $pairFirst["ok"] && !$pairSecond["ok"] && $pairAgain[1][12] === "수락" && $pairAgain[2][12] === "수락");
+$pairHeldReject = pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "거절"),
+    pair_line("레뷰_10_나누리", "나누리", "거절"),
+));
+$pairBackToAccept = pair_plan($pairHeldReject, array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+check("pair reject flips to accept", $pairBackToAccept["ok"] && pair_keys_of($pairBackToAccept) === array("레뷰_10_강도윤", "레뷰_10_나누리") && $pairBackToAccept["targets"][0]["was"] === "거절");
+$pairHeldAccept = pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "수락"),
+    pair_line("레뷰_10_나누리", "나누리", "수락"),
+));
+$pairBackToReject = pair_plan($pairHeldAccept, array("레뷰_10_나누리", "레뷰_10_강도윤"), "거절");
+check("pair accept flips to reject", $pairBackToReject["ok"] && pair_keys_of($pairBackToReject) === array("레뷰_10_강도윤", "레뷰_10_나누리") && $pairHeldAccept[1][12] === "수락");
 $savedLog = array();
 $savedStore = array(2 => "", 3 => "");
 $savedOk = false;
@@ -302,6 +314,24 @@ try {
     $mismatchOk = false;
 }
 check("pair mismatch rolls back", $mismatchOk === false && $mismatchStore[2] === "" && $mismatchStore[3] === "");
+$flipStore = array(2 => "거절", 3 => "거절");
+$flipLog = array();
+$flipMessage = "";
+try {
+    review_pair_commit($pairBackToAccept["targets"], "수락", function ($rows, $value) use (&$flipStore, &$flipLog) {
+        $flipLog[] = $value;
+        if ($value === "수락") {
+            $flipStore[$rows[0]["row"]] = $value;
+            throw new Exception("partial");
+        }
+        foreach ($rows as $row) $flipStore[$row["row"]] = $value;
+    }, function () {
+        return array("수락", "거절");
+    });
+} catch (ReviewUserException $error) {
+    $flipMessage = $error->getMessage();
+}
+check("pair flip rolls back to reject", $flipMessage !== "" && $flipStore[2] === "거절" && $flipStore[3] === "거절" && in_array("거절", $flipLog, true));
 
 if ($failed > 0) {
     echo $failed . " failed" . PHP_EOL;

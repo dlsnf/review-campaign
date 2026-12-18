@@ -172,6 +172,22 @@ check("pair skips duplicate", facts.pairKeys([
 check("pair blocks second click", facts.claimPair(true, ["레뷰_10_강도윤", "레뷰_10_나누리"], {}) === false);
 check("pair blocks busy row", facts.claimPair(false, ["레뷰_10_강도윤", "레뷰_10_나누리"], { "레뷰_10_나누리": true }) === false);
 check("pair claim open", facts.claimPair(false, ["레뷰_10_강도윤", "레뷰_10_나누리"], {}) === true);
+var decidedPair = [
+  { key: "레뷰_10_강도윤", gender: "남", decision: "거절" },
+  { key: "레뷰_10_나누리", gender: "여", decision: "거절" }
+];
+check("pair same keeps reject", JSON.stringify(facts.pairSameKeys(decidedPair, false)) === JSON.stringify(["레뷰_10_강도윤", "레뷰_10_나누리"]));
+check("pair same keeps accept", facts.pairSameKeys([
+  { key: "레뷰_10_강도윤", gender: "남", decision: "수락" },
+  { key: "레뷰_10_나누리", gender: "여", decision: "수락" }
+], false).length === 2);
+check("pair same hides empty", facts.pairSameKeys(openPair, false).length === 0);
+check("pair same hides mixed", facts.pairSameKeys([
+  { key: "레뷰_10_강도윤", gender: "남", decision: "거절" },
+  { key: "레뷰_10_나누리", gender: "여", decision: "수락" }
+], false).length === 0);
+check("pair same hides buy", facts.pairSameKeys(decidedPair, true).length === 0);
+check("pair open hides decided", facts.pairKeys(decidedPair, false).length === 0);
 
 if (failed > 0) {
   console.log(failed + " failed");

@@ -154,10 +154,16 @@ function review_pair_targets($values, $keys, $decision) {
     $haveMale = false;
     $haveFemale = false;
     $expected = array();
+    $current = null;
     foreach ($actionable as $row) {
         if ($row["gender"] === "남") $haveMale = true;
         if ($row["gender"] === "여") $haveFemale = true;
-        if ($row["decision"] !== "") {
+        $decisionNow = $row["decision"];
+        if ($decisionNow !== "" && $decisionNow !== "수락" && $decisionNow !== "거절") {
+            throw new ReviewUserException("이미 결정된 행이 있어 함께 저장하지 않았습니다.", 409);
+        }
+        if ($current === null) $current = $decisionNow;
+        if ($decisionNow !== $current || $decisionNow === $decision) {
             throw new ReviewUserException("이미 결정된 행이 있어 함께 저장하지 않았습니다.", 409);
         }
         $expected[$row["key"]] = $row["row"];
@@ -173,13 +179,28 @@ function review_pair_targets($values, $keys, $decision) {
     }
     $targets = array();
     foreach ($actionable as $row) {
-        $targets[] = array("row" => $row["row"], "key" => $row["key"]);
+        $targets[] = array("row" => $row["row"], "key" => $row["key"], "was" => $row["decision"]);
     }
     usort($targets, function ($left, $right) {
         if ($left["row"] === $right["row"]) return 0;
         return $left["row"] < $right["row"] ? -1 : 1;
     });
     return $targets;
+}
+
+function review_pair_previous($targets) {
+    $previous = null;
+    foreach ($targets as $target) {
+        $was = is_array($target) && isset($target["was"]) ? trim((string) $target["was"]) : "";
+        if ($was !== "" && $was !== "수락" && $was !== "거절") {
+            throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
+        }
+        if ($previous === null) $previous = $was;
+        if ($was !== $previous) {
+            throw new ReviewUserException("이미 결정된 행이 있어 함께 저장하지 않았습니다.", 409);
+        }
+    }
+    return $previous === null ? "" : $previous;
 }
 
 function review_pair_commit($targets, $decision, $write, $read) {
@@ -189,17 +210,18 @@ function review_pair_commit($targets, $decision, $write, $read) {
     if (!is_array($targets) || count($targets) < 2) {
         throw new ReviewUserException("남·여 행이 모두 있을 때만 함께 저장합니다.", 409);
     }
+    $previous = review_pair_previous($targets);
     $failed = "저장을 확인하지 못했습니다. 새로고침 후 다시 시도해 주세요.";
     try {
         $write($targets, $decision);
     } catch (Exception $error) {
-        try { $write($targets, ""); } catch (Exception $rollback) {}
+        try { $write($targets, $previous); } catch (Exception $rollback) {}
         throw new ReviewUserException($failed, 502);
     }
     try {
         $seen = $read($targets);
     } catch (Exception $error) {
-        try { $write($targets, ""); } catch (Exception $rollback) {}
+        try { $write($targets, $previous); } catch (Exception $rollback) {}
         throw new ReviewUserException($failed, 502);
     }
     $ok = is_array($seen) && count($seen) === count($targets);
@@ -212,7 +234,7 @@ function review_pair_commit($targets, $decision, $write, $read) {
         }
     }
     if (!$ok) {
-        try { $write($targets, ""); } catch (Exception $rollback) {}
+        try { $write($targets, $previous); } catch (Exception $rollback) {}
         throw new ReviewUserException($failed, 502);
     }
     return true;
