@@ -1364,7 +1364,10 @@
       if (button.disabled || pairFlight) return;
       var live = pairKeyList(group);
       if (live.length < 2) return;
-      var next = pairUniform(group, live) === decision ? "" : decision;
+      var current = pairUniform(group, live);
+      var next = current === decision ? "" : decision;
+      if (next === "수락" && current === "거절" && !window.confirm("거절했던 건이에요. 수락할까요?")) return;
+      if (next === "거절" && current === "수락" && !window.confirm("수락했던 건이에요. 거절할까요?")) return;
       if (typeof facts.claimPair !== "function" || !facts.claimPair(pairFlight, live, busy)) return;
       sendPair(group.id, live, next);
     });
