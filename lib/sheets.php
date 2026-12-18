@@ -390,7 +390,7 @@ function review_pair_batch_read($config, $targets) {
 
 function review_update_pair_decision($keys, $decision) {
     $keys = review_pair_key_list($keys);
-    if ($decision !== "수락" && $decision !== "거절") {
+    if (!review_valid_decision($decision)) {
         throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
     }
     $config = review_config();

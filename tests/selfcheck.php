@@ -262,6 +262,24 @@ $pairHeldAccept = pair_values(array(
 ));
 $pairBackToReject = pair_plan($pairHeldAccept, array("레뷰_10_나누리", "레뷰_10_강도윤"), "거절");
 check("pair accept flips to reject", $pairBackToReject["ok"] && pair_keys_of($pairBackToReject) === array("레뷰_10_강도윤", "레뷰_10_나누리") && $pairHeldAccept[1][12] === "수락");
+$pairClearReject = pair_plan($pairHeldReject, array("레뷰_10_강도윤", "레뷰_10_나누리"), "");
+check("pair reject cancels both", $pairClearReject["ok"] && pair_keys_of($pairClearReject) === array("레뷰_10_강도윤", "레뷰_10_나누리") && $pairClearReject["targets"][0]["was"] === "거절");
+$pairClearAccept = pair_plan($pairHeldAccept, array("레뷰_10_강도윤", "레뷰_10_나누리"), "");
+check("pair accept cancels both", $pairClearAccept["ok"] && pair_keys_of($pairClearAccept) === array("레뷰_10_강도윤", "레뷰_10_나누리") && $pairHeldAccept[1][12] === "수락");
+$pairClearOpen = pair_plan($pairOpen, array("레뷰_10_강도윤", "레뷰_10_나누리"), "");
+check("pair empty cancel refused", !$pairClearOpen["ok"] && $pairClearOpen["status"] === 409);
+$pairClearMixed = pair_plan(pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "수락"),
+    pair_line("레뷰_10_나누리", "나누리", ""),
+)), array("레뷰_10_강도윤", "레뷰_10_나누리"), "");
+check("pair mixed cancel refused", !$pairClearMixed["ok"] && $pairClearMixed["status"] === 409);
+$pairClearOne = pair_plan(pair_values(array(pair_line("레뷰_10_강도윤", "강도윤", "거절"))), array("레뷰_10_강도윤", "레뷰_10_나누리"), "");
+check("pair one side cancel refused", !$pairClearOne["ok"] && $pairClearOne["status"] === 409);
+$pairClearBuy = pair_plan(pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "거절", "크림", "구매평"),
+    pair_line("레뷰_10_나누리", "나누리", "거절", "크림", "구매평"),
+)), array("레뷰_10_강도윤", "레뷰_10_나누리"), "");
+check("pair buy cancel refused", !$pairClearBuy["ok"] && strpos($pairClearBuy["error"], "구매평") !== false);
 $savedLog = array();
 $savedStore = array(2 => "", 3 => "");
 $savedOk = false;
@@ -332,6 +350,38 @@ try {
     $flipMessage = $error->getMessage();
 }
 check("pair flip rolls back to reject", $flipMessage !== "" && $flipStore[2] === "거절" && $flipStore[3] === "거절" && in_array("거절", $flipLog, true));
+$clearStore = array(2 => "수락", 3 => "수락");
+$clearOk = false;
+try {
+    $clearOk = review_pair_commit($pairClearAccept["targets"], "", function ($rows, $value) use (&$clearStore) {
+        foreach ($rows as $row) $clearStore[$row["row"]] = $value;
+    }, function ($rows) use (&$clearStore) {
+        $out = array();
+        foreach ($rows as $row) $out[] = $clearStore[$row["row"]];
+        return $out;
+    });
+} catch (ReviewUserException $error) {
+    $clearOk = false;
+}
+check("pair cancel confirms both empty", $clearOk === true && $clearStore[2] === "" && $clearStore[3] === "");
+$clearBack = array(2 => "거절", 3 => "거절");
+$clearBackLog = array();
+$clearBackMessage = "";
+try {
+    review_pair_commit($pairClearReject["targets"], "", function ($rows, $value) use (&$clearBack, &$clearBackLog) {
+        $clearBackLog[] = $value;
+        if ($value === "") {
+            $clearBack[$rows[0]["row"]] = "";
+            throw new Exception("partial");
+        }
+        foreach ($rows as $row) $clearBack[$row["row"]] = $value;
+    }, function () {
+        return array("", "거절");
+    });
+} catch (ReviewUserException $error) {
+    $clearBackMessage = $error->getMessage();
+}
+check("pair cancel rolls back to reject", $clearBackMessage !== "" && $clearBack[2] === "거절" && $clearBack[3] === "거절" && in_array("거절", $clearBackLog, true));
 
 if ($failed > 0) {
     echo $failed . " failed" . PHP_EOL;

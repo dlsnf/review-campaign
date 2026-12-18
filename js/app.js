@@ -1348,12 +1348,13 @@
 
   function pairButton(group, decision, spinning) {
     var accept = decision === "수락";
-    var label = accept ? "둘 다 수락" : "둘 다 거절";
-    var button = el("button", "btn pair " + (accept ? "pair-accept" : "pair-reject"), label);
+    var cancel = pairUniform(group, pairKeyList(group)) === decision;
+    var label = accept ? (cancel ? "둘 다 수락 취소" : "둘 다 수락") : (cancel ? "둘 다 거절 취소" : "둘 다 거절");
+    var button = el("button", "btn pair " + (accept ? "pair-accept" : "pair-reject") + (cancel ? " is-on" : ""), label);
     button.type = "button";
     button.setAttribute("data-choice", accept ? "pair-accept" : "pair-reject");
     button.setAttribute("aria-label", label);
-    button.setAttribute("aria-pressed", pairUniform(group, pairKeyList(group)) === decision ? "true" : "false");
+    button.setAttribute("aria-pressed", cancel ? "true" : "false");
     if (spinning) {
       button.disabled = true;
       button.classList.add("is-loading");
@@ -1362,9 +1363,10 @@
     button.addEventListener("click", function () {
       if (button.disabled || pairFlight) return;
       var live = pairKeyList(group);
-      if (live.length < 2 || pairUniform(group, live) === decision) return;
+      if (live.length < 2) return;
+      var next = pairUniform(group, live) === decision ? "" : decision;
       if (typeof facts.claimPair !== "function" || !facts.claimPair(pairFlight, live, busy)) return;
-      sendPair(group.id, live, decision);
+      sendPair(group.id, live, next);
     });
     return button;
   }

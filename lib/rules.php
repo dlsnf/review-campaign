@@ -89,7 +89,7 @@ function review_pair_cell($row, $index) {
 }
 
 function review_pair_targets($values, $keys, $decision) {
-    if ($decision !== "수락" && $decision !== "거절") {
+    if (!review_valid_decision($decision)) {
         throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
     }
     $keys = review_pair_key_list($keys);
@@ -204,7 +204,7 @@ function review_pair_previous($targets) {
 }
 
 function review_pair_commit($targets, $decision, $write, $read) {
-    if ($decision !== "수락" && $decision !== "거절") {
+    if (!review_valid_decision($decision)) {
         throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
     }
     if (!is_array($targets) || count($targets) < 2) {
