@@ -147,6 +147,44 @@
     return prefix || key;
   }
 
+  function buyRequired(kind) {
+    return textOf(kind).indexOf("구매평") !== -1;
+  }
+
+  function pairKeys(rows, buy) {
+    if (buy) return [];
+    var buckets = { "남": [], "여": [] };
+    var seen = {};
+    (rows || []).forEach(function (row) {
+      if (!row || row.duplicate) return;
+      var gender = row.gender;
+      if (gender !== "남" && gender !== "여") return;
+      var key = textOf(row.key).replace(/^\s+|\s+$/g, "");
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      buckets[gender].push({ key: key, decision: textOf(row.decision).replace(/^\s+|\s+$/g, "") });
+    });
+    if (!buckets["남"].length || !buckets["여"].length) return [];
+    var all = buckets["남"].concat(buckets["여"]);
+    var keys = [];
+    var i;
+    for (i = 0; i < all.length; i += 1) {
+      if (all[i].decision !== "") return [];
+      keys.push(all[i].key);
+    }
+    return keys;
+  }
+
+  function claimPair(flight, keys, busy) {
+    if (flight) return false;
+    if (!keys || keys.length < 2) return false;
+    var i;
+    for (i = 0; i < keys.length; i += 1) {
+      if (busy && busy[keys[i]]) return false;
+    }
+    return true;
+  }
+
   function deadlineSortKey(iso, past) {
     if (!iso) return past ? "1~" : "2";
     return (past ? "1" : "0") + iso;
@@ -307,6 +345,9 @@
     pickGuide: pickGuide,
     writingKind: writingKind,
     groupId: groupId,
+    buyRequired: buyRequired,
+    pairKeys: pairKeys,
+    claimPair: claimPair,
     deadlineSortKey: deadlineSortKey,
     isReviewDone: isReviewDone,
     listBucket: listBucket,

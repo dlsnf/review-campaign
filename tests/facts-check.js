@@ -151,6 +151,28 @@ check("selected prefers status date", facts.selectedStamp({ "상태확인일": "
 check("selected falls back to applied time", facts.selectedStamp({ "신청일시": "2026-12-01 09:30" }) === "2026-12-01T09:30");
 check("selected empty stays empty", facts.selectedStamp({}) === "");
 
+var openPair = [
+  { key: "레뷰_10_강도윤", gender: "남", decision: "" },
+  { key: "레뷰_10_나누리", gender: "여", decision: "" }
+];
+check("pair accept keys", JSON.stringify(facts.pairKeys(openPair, false)) === JSON.stringify(["레뷰_10_강도윤", "레뷰_10_나누리"]));
+check("pair reject uses same rows", JSON.stringify(facts.pairKeys(openPair, false)) === JSON.stringify(["레뷰_10_강도윤", "레뷰_10_나누리"]));
+check("pair hides one side", facts.pairKeys([{ key: "레뷰_10_강도윤", gender: "남", decision: "" }], false).length === 0);
+check("pair hides decided side", facts.pairKeys([
+  { key: "레뷰_10_강도윤", gender: "남", decision: "수락" },
+  { key: "레뷰_10_나누리", gender: "여", decision: "" }
+], false).length === 0);
+check("pair hides buy", facts.pairKeys(openPair, facts.buyRequired("구매평")).length === 0);
+check("pair hides blog and buy", facts.pairKeys(openPair, facts.buyRequired("블로그 · 구매평")).length === 0);
+check("pair keeps blog", facts.buyRequired("블로그") === false && facts.pairKeys(openPair, false).length === 2);
+check("pair skips duplicate", facts.pairKeys([
+  { key: "레뷰_10_강도윤", gender: "남", decision: "", duplicate: true },
+  { key: "레뷰_10_나누리", gender: "여", decision: "" }
+], false).length === 0);
+check("pair blocks second click", facts.claimPair(true, ["레뷰_10_강도윤", "레뷰_10_나누리"], {}) === false);
+check("pair blocks busy row", facts.claimPair(false, ["레뷰_10_강도윤", "레뷰_10_나누리"], { "레뷰_10_나누리": true }) === false);
+check("pair claim open", facts.claimPair(false, ["레뷰_10_강도윤", "레뷰_10_나누리"], {}) === true);
+
 if (failed > 0) {
   console.log(failed + " failed");
   process.exit(1);

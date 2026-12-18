@@ -400,7 +400,8 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
 .decision-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .decision-dock .accept,
 .decision-dock .reject,
-.decision-dock .accept-all {
+.decision-dock .accept-all,
+.decision-dock .pair {
   position: relative;
   width: 100%;
   min-height: 52px;
@@ -489,7 +490,21 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
 .decision-dock .reject.is-loading,
 .decision-dock .reject.is-male.is-loading,
 .decision-dock .reject.is-female.is-loading,
-.decision-dock .accept-all.is-loading {
+.decision-dock .accept-all.is-loading,
+.decision-dock .pair.is-loading {
+  color: transparent;
+}
+.decision-dock .pair { font-size: 16px; padding: 0 8px; }
+.decision-dock .pair-reject,
+.decision-dock .pair-reject:hover {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--fg);
+}
+.decision-dock .pair.is-loading,
+.decision-dock .pair.is-loading:hover,
+.decision-dock .pair-reject.is-loading,
+.decision-dock .pair-reject.is-loading:hover {
   color: transparent;
 }
 .pick.is-on { background: var(--accent); border-color: transparent; color: #fff; }

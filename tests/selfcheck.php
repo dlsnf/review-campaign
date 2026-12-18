@@ -186,6 +186,123 @@ try {
 }
 check("bad header", $badHeader);
 
+function pair_line($key, $character, $decision, $title = "제목", $type = "방문형", $offer = "", $condition = "") {
+    return array($key, "레뷰", $character, $title, $type, "2026-12-20", "", $offer, $condition, "", "https://example.com/c", "2026-12-01", $decision);
+}
+
+function pair_values($rows) {
+    return array_merge(array(review_campaign_headers()), $rows);
+}
+
+function pair_plan($values, $keys, $decision) {
+    try {
+        return array("ok" => true, "targets" => review_pair_targets($values, $keys, $decision));
+    } catch (ReviewUserException $error) {
+        return array("ok" => false, "status" => $error->status, "error" => $error->getMessage());
+    }
+}
+
+function pair_keys_of($plan) {
+    if (!$plan["ok"]) return array();
+    $keys = array();
+    foreach ($plan["targets"] as $target) $keys[] = $target["key"];
+    return $keys;
+}
+
+$pairOpen = pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", ""),
+    pair_line("레뷰_10_나누리", "나누리", ""),
+));
+$pairBefore = $pairOpen;
+$pairAccept = pair_plan($pairOpen, array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+check("pair accept plans both rows", $pairAccept["ok"] && pair_keys_of($pairAccept) === array("레뷰_10_강도윤", "레뷰_10_나누리"));
+check("pair plan leaves sheet", $pairOpen === $pairBefore);
+$pairReject = pair_plan($pairOpen, array("레뷰_10_나누리", "레뷰_10_강도윤"), "거절");
+check("pair reject plans both rows", $pairReject["ok"] && pair_keys_of($pairReject) === array("레뷰_10_강도윤", "레뷰_10_나누리"));
+$pairOne = pair_plan(pair_values(array(pair_line("레뷰_10_강도윤", "강도윤", ""))), array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+check("pair one side refused", !$pairOne["ok"] && $pairOne["status"] === 409);
+$pairDecided = pair_plan(pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "수락"),
+    pair_line("레뷰_10_나누리", "나누리", ""),
+)), array("레뷰_10_강도윤", "레뷰_10_나누리"), "거절");
+check("pair decided side refused", !$pairDecided["ok"] && $pairDecided["status"] === 409);
+$pairBuy = pair_plan(pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "", "크림", "구매평"),
+    pair_line("레뷰_10_나누리", "나누리", "", "크림", "구매평"),
+)), array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+check("pair buy refused", !$pairBuy["ok"] && strpos($pairBuy["error"], "구매평") !== false);
+$pairBothKind = pair_plan(pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "", "블로그 구매평 필수"),
+    pair_line("레뷰_10_나누리", "나누리", "", "블로그"),
+)), array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+check("pair blog buy refused", !$pairBothKind["ok"]);
+$pairBlog = pair_plan(pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "", "블로그 후기"),
+    pair_line("레뷰_10_나누리", "나누리", "", "블로그 후기"),
+)), array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+check("pair blog allowed", $pairBlog["ok"]);
+$pairAgain = pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", ""),
+    pair_line("레뷰_10_나누리", "나누리", ""),
+));
+$pairFirst = pair_plan($pairAgain, array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+$pairAgain[1][12] = "수락";
+$pairAgain[2][12] = "수락";
+$pairSecond = pair_plan($pairAgain, array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+check("pair duplicate click refused", $pairFirst["ok"] && !$pairSecond["ok"] && $pairAgain[1][12] === "수락" && $pairAgain[2][12] === "수락");
+$savedLog = array();
+$savedStore = array(2 => "", 3 => "");
+$savedOk = false;
+try {
+    $savedOk = review_pair_commit($pairFirst["targets"], "거절", function ($rows, $value) use (&$savedLog, &$savedStore) {
+        $savedLog[] = $value;
+        foreach ($rows as $row) $savedStore[$row["row"]] = $value;
+    }, function ($rows) use (&$savedStore) {
+        $out = array();
+        foreach ($rows as $row) $out[] = $savedStore[$row["row"]];
+        return $out;
+    });
+} catch (ReviewUserException $error) {
+    $savedOk = false;
+}
+check("pair save confirms both", $savedOk === true && $savedLog === array("거절") && $savedStore[2] === "거절" && $savedStore[3] === "거절");
+$failLog = array();
+$failStore = array(2 => "", 3 => "");
+$failMessage = "";
+try {
+    review_pair_commit($pairFirst["targets"], "수락", function ($rows, $value) use (&$failLog, &$failStore) {
+        $failLog[] = $value;
+        if ($value === "수락") {
+            $failStore[$rows[0]["row"]] = $value;
+            throw new Exception("partial");
+        }
+        foreach ($rows as $row) $failStore[$row["row"]] = $value;
+    }, function () {
+        return array("", "");
+    });
+} catch (ReviewUserException $error) {
+    $failMessage = $error->getMessage();
+}
+check("pair partial save rolls back", $failMessage !== "" && strpos($failMessage, "새로고침") !== false && $failStore[2] === "" && $failStore[3] === "" && in_array("", $failLog, true));
+$mismatchStore = array(2 => "", 3 => "");
+try {
+    review_pair_commit($pairFirst["targets"], "수락", function ($rows, $value) use (&$mismatchStore) {
+        if ($value === "") {
+            foreach ($rows as $row) $mismatchStore[$row["row"]] = "";
+            return;
+        }
+        $mismatchStore[$rows[0]["row"]] = $value;
+    }, function ($rows) use (&$mismatchStore) {
+        $out = array();
+        foreach ($rows as $row) $out[] = $mismatchStore[$row["row"]];
+        return $out;
+    });
+    $mismatchOk = true;
+} catch (ReviewUserException $error) {
+    $mismatchOk = false;
+}
+check("pair mismatch rolls back", $mismatchOk === false && $mismatchStore[2] === "" && $mismatchStore[3] === "");
+
 if ($failed > 0) {
     echo $failed . " failed" . PHP_EOL;
     exit(1);

@@ -52,6 +52,172 @@ function review_valid_decision($value) {
     return $value === "수락" || $value === "거절" || $value === "";
 }
 
+function review_group_id($key, $character) {
+    $key = (string) $key;
+    $character = (string) $character;
+    $suffix = "_" . $character;
+    if ($character === "" || strlen($key) <= strlen($suffix) || substr($key, -strlen($suffix)) !== $suffix) return $key;
+    $prefix = substr($key, 0, -strlen($suffix));
+    return $prefix === "" ? $key : $prefix;
+}
+
+function review_text_requires_buy($text) {
+    return preg_match('/구매평|구매형|스토어리뷰|스토어\s*리뷰/u', (string) $text) === 1;
+}
+
+function review_pair_key_list($keys) {
+    if (!is_array($keys) || array_keys($keys) !== range(0, count($keys) - 1)) {
+        throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
+    }
+    if (count($keys) < 2 || count($keys) > 8) {
+        throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
+    }
+    $clean = array();
+    foreach ($keys as $key) {
+        if (!is_string($key) || $key === "" || strlen($key) > 300 || preg_match('/[\x00-\x1F]/', $key)) {
+            throw new ReviewUserException("key가 올바르지 않습니다.", 400);
+        }
+        if (isset($clean[$key])) throw new ReviewUserException("key가 올바르지 않습니다.", 400);
+        $clean[$key] = true;
+    }
+    return array_keys($clean);
+}
+
+function review_pair_cell($row, $index) {
+    if (!is_array($row) || !isset($row[$index]) || $row[$index] === null) return "";
+    return trim((string) $row[$index]);
+}
+
+function review_pair_targets($values, $keys, $decision) {
+    if ($decision !== "수락" && $decision !== "거절") {
+        throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
+    }
+    $keys = review_pair_key_list($keys);
+    if (!is_array($values) || count($values) === 0 || !review_headers_match($values[0], review_campaign_headers())) {
+        throw new ReviewUserException("시트 헤더가 명세와 다릅니다.", 500);
+    }
+    $headers = review_campaign_headers();
+    $index = array();
+    foreach ($headers as $at => $name) $index[$name] = $at;
+    $byKey = array();
+    $records = array();
+    $count = count($values);
+    for ($i = 1; $i < $count; $i++) {
+        $raw = is_array($values[$i]) ? $values[$i] : array();
+        $key = review_pair_cell($raw, $index["key"]);
+        if ($key === "") continue;
+        $rowNumber = $i + 1;
+        if (!isset($byKey[$key])) $byKey[$key] = array();
+        $byKey[$key][] = $rowNumber;
+        $records[$rowNumber] = array(
+            "key" => $key,
+            "캐릭터" => review_pair_cell($raw, $index["캐릭터"]),
+            "제목" => review_pair_cell($raw, $index["제목"]),
+            "유형" => review_pair_cell($raw, $index["유형"]),
+            "제공내용" => review_pair_cell($raw, $index["제공내용"]),
+            "신청조건" => review_pair_cell($raw, $index["신청조건"]),
+            "결정" => review_pair_cell($raw, $index["결정"]),
+        );
+    }
+    $groupId = null;
+    foreach ($keys as $key) {
+        if (!isset($byKey[$key]) || count($byKey[$key]) !== 1) {
+            throw new ReviewUserException("같은 key가 여러 행에 있거나 없습니다.", 409);
+        }
+        $item = $records[$byKey[$key][0]];
+        $id = review_group_id($item["key"], $item["캐릭터"]);
+        if ($groupId === null) $groupId = $id;
+        if ($id !== $groupId) throw new ReviewUserException("같은 공고의 행만 함께 저장할 수 있습니다.", 409);
+    }
+    $genders = review_character_gender();
+    $blob = array();
+    $actionable = array();
+    foreach ($records as $rowNumber => $item) {
+        if (review_group_id($item["key"], $item["캐릭터"]) !== $groupId) continue;
+        $blob[] = $item["제목"];
+        $blob[] = $item["제공내용"];
+        $blob[] = $item["신청조건"];
+        $blob[] = $item["유형"];
+        $gender = isset($genders[$item["캐릭터"]]) ? $genders[$item["캐릭터"]] : "";
+        if ($gender !== "남" && $gender !== "여") continue;
+        if (count($byKey[$item["key"]]) !== 1) continue;
+        $actionable[] = array(
+            "row" => $rowNumber,
+            "key" => $item["key"],
+            "gender" => $gender,
+            "decision" => $item["결정"],
+        );
+    }
+    if (review_text_requires_buy(implode("\n", $blob))) {
+        throw new ReviewUserException("구매평 공고는 양쪽을 함께 저장하지 않습니다.", 409);
+    }
+    $haveMale = false;
+    $haveFemale = false;
+    $expected = array();
+    foreach ($actionable as $row) {
+        if ($row["gender"] === "남") $haveMale = true;
+        if ($row["gender"] === "여") $haveFemale = true;
+        if ($row["decision"] !== "") {
+            throw new ReviewUserException("이미 결정된 행이 있어 함께 저장하지 않았습니다.", 409);
+        }
+        $expected[$row["key"]] = $row["row"];
+    }
+    if (!$haveMale || !$haveFemale) {
+        throw new ReviewUserException("남·여 행이 모두 있을 때만 함께 저장합니다.", 409);
+    }
+    if (count($expected) !== count($keys)) {
+        throw new ReviewUserException("남·여 행이 요청과 다릅니다.", 409);
+    }
+    foreach ($keys as $key) {
+        if (!isset($expected[$key])) throw new ReviewUserException("남·여 행이 요청과 다릅니다.", 409);
+    }
+    $targets = array();
+    foreach ($actionable as $row) {
+        $targets[] = array("row" => $row["row"], "key" => $row["key"]);
+    }
+    usort($targets, function ($left, $right) {
+        if ($left["row"] === $right["row"]) return 0;
+        return $left["row"] < $right["row"] ? -1 : 1;
+    });
+    return $targets;
+}
+
+function review_pair_commit($targets, $decision, $write, $read) {
+    if ($decision !== "수락" && $decision !== "거절") {
+        throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
+    }
+    if (!is_array($targets) || count($targets) < 2) {
+        throw new ReviewUserException("남·여 행이 모두 있을 때만 함께 저장합니다.", 409);
+    }
+    $failed = "저장을 확인하지 못했습니다. 새로고침 후 다시 시도해 주세요.";
+    try {
+        $write($targets, $decision);
+    } catch (Exception $error) {
+        try { $write($targets, ""); } catch (Exception $rollback) {}
+        throw new ReviewUserException($failed, 502);
+    }
+    try {
+        $seen = $read($targets);
+    } catch (Exception $error) {
+        try { $write($targets, ""); } catch (Exception $rollback) {}
+        throw new ReviewUserException($failed, 502);
+    }
+    $ok = is_array($seen) && count($seen) === count($targets);
+    if ($ok) {
+        $at = 0;
+        foreach ($targets as $target) {
+            $got = isset($seen[$at]) ? trim((string) $seen[$at]) : "";
+            if ($got !== $decision) $ok = false;
+            $at++;
+        }
+    }
+    if (!$ok) {
+        try { $write($targets, ""); } catch (Exception $rollback) {}
+        throw new ReviewUserException($failed, 502);
+    }
+    return true;
+}
+
 function review_headers_match($actual, $expected) {
     if (!is_array($actual) || !is_array($expected)) return false;
     if (count($actual) < count($expected)) return false;

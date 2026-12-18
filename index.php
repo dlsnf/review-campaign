@@ -40,7 +40,7 @@ function review_skeletons($count) {
   <meta name="theme-color" content="#07070f">
   <title>리뷰체험단</title>
   <link rel="icon" href="img/favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <link rel="stylesheet" href="css/style.css?v=7">
 </head>
 <body>
   <a class="skip" href="#candidates">후보로 건너뛰기</a>
@@ -131,6 +131,6 @@ function review_skeletons($count) {
   </main>
   <script src="js/lock-scale.js"></script>
   <script src="js/facts.js"></script>
-  <script src="js/app.js?v=7"></script>
+  <script src="js/app.js?v=8"></script>
 </body>
 </html>

@@ -23,10 +23,19 @@ try {
         review_json(400, array("ok" => false, "error" => "요청이 올바르지 않습니다."));
     }
     $data = json_decode($raw, true);
-    if (!is_array($data) || !isset($data["key"]) || !is_string($data["key"]) || !array_key_exists("decision", $data) || !is_string($data["decision"])) {
+    $pair = is_array($data) && array_key_exists("keys", $data);
+    $single = is_array($data) && array_key_exists("key", $data);
+    if (!is_array($data) || !array_key_exists("decision", $data) || !is_string($data["decision"]) || $pair === $single) {
+        review_json(400, array("ok" => false, "error" => "결정 값이 올바르지 않습니다."));
+    }
+    if ($pair && (!is_array($data["keys"]) || array_key_exists("key", $data))) {
+        review_json(400, array("ok" => false, "error" => "결정 값이 올바르지 않습니다."));
+    }
+    if ($single && (!is_string($data["key"]) || array_key_exists("keys", $data))) {
         review_json(400, array("ok" => false, "error" => "결정 값이 올바르지 않습니다."));
     }
     review_release_session();
+    if ($pair) review_json(200, review_update_pair_decision($data["keys"], $data["decision"]));
     review_json(200, review_update_decision($data["key"], $data["decision"]));
 } catch (ReviewConfigException $error) {
     review_show_config_error($error);

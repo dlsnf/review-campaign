@@ -361,6 +361,69 @@ function review_clear_sheet_cache() {
     if (is_file($cache)) @unlink($cache);
 }
 
+function review_pair_batch_write($config, $token, $targets, $decision) {
+    $data = array();
+    foreach ($targets as $target) {
+        $range = "'캠페인'!M" . $target["row"];
+        $data[] = array("range" => $range, "values" => array(array($decision)));
+    }
+    $url = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values:batchUpdate";
+    review_google_json("POST", $url, array(
+        "Authorization: Bearer " . $token,
+        "Content-Type: application/json",
+    ), json_encode(array("valueInputOption" => "USER_ENTERED", "data" => $data)));
+}
+
+function review_pair_batch_read($config, $targets) {
+    $ranges = array();
+    foreach ($targets as $target) $ranges[] = "'캠페인'!M" . $target["row"];
+    $data = review_sheet_get($config, $ranges);
+    $found = isset($data["valueRanges"]) && is_array($data["valueRanges"]) ? $data["valueRanges"] : array();
+    $out = array();
+    foreach ($targets as $at => $target) {
+        $value = "";
+        if (isset($found[$at]["values"][0][0])) $value = trim((string) $found[$at]["values"][0][0]);
+        $out[] = $value;
+    }
+    return $out;
+}
+
+function review_update_pair_decision($keys, $decision) {
+    $keys = review_pair_key_list($keys);
+    if ($decision !== "수락" && $decision !== "거절") {
+        throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
+    }
+    $config = review_config();
+    $lockPath = review_cache_file("decision.lock");
+    $lock = @fopen($lockPath, "c");
+    if (!$lock) throw new ReviewUserException("지금은 결정을 저장하지 못했습니다.", 503);
+    flock($lock, LOCK_EX);
+    try {
+        $token = review_sheets_token($config);
+        $url = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values/" . rawurlencode("'캠페인'!A:M") . "?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING";
+        $current = review_google_json("GET", $url, array("Authorization: Bearer " . $token), "");
+        $values = isset($current["values"]) && is_array($current["values"]) ? $current["values"] : array();
+        $targets = review_pair_targets($values, $keys, $decision);
+        try {
+            review_pair_commit($targets, $decision, function ($rows, $value) use ($config, $token) {
+                review_pair_batch_write($config, $token, $rows, $value);
+            }, function ($rows) use ($config) {
+                return review_pair_batch_read($config, $rows);
+            });
+        } catch (Exception $error) {
+            review_clear_sheet_cache();
+            throw $error;
+        }
+        review_clear_sheet_cache();
+        $saved = array();
+        foreach ($targets as $target) $saved[] = $target["key"];
+        return array("ok" => true, "keys" => $saved, "decision" => $decision);
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
 function review_update_decision($key, $decision) {
     if (!is_string($key) || $key === "" || strlen($key) > 300 || preg_match('/[\x00-\x1F]/', $key)) {
         throw new ReviewUserException("key가 올바르지 않습니다.", 400);

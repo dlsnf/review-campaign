@@ -9,6 +9,7 @@
   var busy = {};
   var batch = {};
   var held = {};
+  var pairFlight = false;
   var decisionTab = "미결정";
   var pageSize = 18;
   var shown = { candidates: 0, applications: 0 };
@@ -301,6 +302,48 @@
     if (!limitDialog) return;
     limitDialog.remove();
     limitDialog = null;
+  }
+
+  var pairDialog = null;
+  var pairKeyHandler = null;
+
+  function closePairDialog() {
+    if (pairKeyHandler) {
+      document.removeEventListener("keydown", pairKeyHandler);
+      pairKeyHandler = null;
+    }
+    if (!pairDialog) return;
+    pairDialog.remove();
+    pairDialog = null;
+  }
+
+  function noticePairFailure() {
+    if (pairDialog) return;
+    var back = el("div", "modal-back");
+    var card = el("div", "modal");
+    card.setAttribute("role", "alertdialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", "pairFailTitle");
+    var title = el("h2", "", "저장을 확인하지 못했습니다");
+    title.id = "pairFailTitle";
+    card.appendChild(title);
+    card.appendChild(el("p", "", "새로고침 후 다시 시도해 주세요."));
+    var button = el("button", "btn btn-primary", "확인");
+    button.type = "button";
+    button.addEventListener("click", closePairDialog);
+    card.appendChild(button);
+    back.appendChild(card);
+    back.addEventListener("click", function (event) {
+      if (event.target === back) closePairDialog();
+    });
+    pairKeyHandler = function (event) {
+      if (event.key !== "Escape") return;
+      closePairDialog();
+    };
+    document.addEventListener("keydown", pairKeyHandler);
+    document.body.appendChild(back);
+    pairDialog = back;
+    button.focus();
   }
 
   function noticeLimit(message) {
@@ -1257,8 +1300,60 @@
     return row;
   }
 
+  function pairKeyList(group) {
+    if (!group) return [];
+    var rows = [];
+    ["남", "여"].forEach(function (gender) {
+      genderedRows(group.id, gender).forEach(function (row) {
+        rows.push({
+          key: row.key,
+          gender: gender,
+          decision: row["결정"],
+          duplicate: false
+        });
+      });
+    });
+    return facts.pairKeys(rows, facts.buyRequired(group.kind));
+  }
+
+  function pairButton(group, decision, spinning) {
+    var accept = decision === "수락";
+    var label = accept ? "둘 다 수락" : "둘 다 거절";
+    var button = el("button", "btn pair " + (accept ? "pair-accept btn-primary" : "pair-reject"), label);
+    button.type = "button";
+    button.setAttribute("data-choice", accept ? "pair-accept" : "pair-reject");
+    button.setAttribute("aria-label", label);
+    if (spinning) {
+      button.disabled = true;
+      button.classList.add("is-loading");
+      button.setAttribute("aria-busy", "true");
+    }
+    button.addEventListener("click", function () {
+      if (button.disabled || pairFlight) return;
+      var live = pairKeyList(group);
+      if (!facts.claimPair(pairFlight, live, busy)) return;
+      sendPair(group.id, live, decision);
+    });
+    return button;
+  }
+
+  function pairControl(group) {
+    var keys = pairKeyList(group);
+    if (keys.length < 2) return null;
+    var spinning = false;
+    keys.forEach(function (key) {
+      if (batch[key] || busy[key]) spinning = true;
+    });
+    var pair = el("div", "decision-pair");
+    pair.appendChild(pairButton(group, "수락", spinning));
+    pair.appendChild(pairButton(group, "거절", spinning));
+    return pair;
+  }
+
   function decisionDock(group) {
     var dock = el("div", "decision-dock");
+    var both = pairControl(group);
+    if (both) dock.appendChild(both);
     var grouped = genderBuckets(group);
     grouped.list.forEach(function (bucket) {
       dock.appendChild(genderControl(group, bucket.gender));
@@ -1704,6 +1799,8 @@
       for (j = 0; j < buttons.length; j += 1) {
         if (buttons[j].getAttribute("data-gender") === gender) found.push(buttons[j]);
       }
+      var pairs = cards[i].querySelectorAll("button.pair");
+      for (j = 0; j < pairs.length; j += 1) found.push(pairs[j]);
     }
     return found;
   }
@@ -1765,6 +1862,113 @@
       seen = true;
     }
     return seen;
+  }
+
+  function cardButtons(groupId) {
+    var cards = document.querySelectorAll("#candidates .card");
+    var found = [];
+    var i;
+    var j;
+    for (i = 0; i < cards.length; i += 1) {
+      if (cards[i].getAttribute("data-group") !== groupId) continue;
+      var buttons = cards[i].querySelectorAll(".decision-dock button");
+      for (j = 0; j < buttons.length; j += 1) found.push(buttons[j]);
+    }
+    return found;
+  }
+
+  function releasePair(keys) {
+    pairFlight = false;
+    keys.forEach(function (key) {
+      delete busy[key];
+      delete batch[key];
+    });
+  }
+
+  function pairSaved(keys, decision, data) {
+    if (!data || data.decision !== decision || !data.keys || data.keys.length !== keys.length) return false;
+    var seen = {};
+    data.keys.forEach(function (key) { seen[key] = true; });
+    var i;
+    for (i = 0; i < keys.length; i += 1) {
+      if (!seen[keys[i]]) return false;
+    }
+    return true;
+  }
+
+  function sendPair(groupId, keys, decision) {
+    if (!facts.claimPair(pairFlight, keys, busy)) return;
+    pairFlight = true;
+    keys.forEach(function (key) {
+      busy[key] = true;
+      batch[key] = true;
+    });
+    var locked = [];
+    cardButtons(groupId).forEach(function (button) {
+      button.disabled = true;
+      button.classList.add("is-loading");
+      button.setAttribute("aria-busy", "true");
+      locked.push(button);
+    });
+    fetch("api/decision.php", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "X-CSRF-Token": csrf
+      },
+      body: JSON.stringify({ keys: keys, decision: decision })
+    }).then(function (response) {
+      if (response.status === 401) {
+        window.location.href = "login.php";
+        return null;
+      }
+      return response.json().then(function (data) {
+        return { ok: response.ok, status: response.status, data: data };
+      });
+    }).then(function (result) {
+      if (!result) return;
+      releasePair(keys);
+      if (result.status === 429) {
+        locked.forEach(function (button) {
+          button.disabled = false;
+          button.classList.remove("is-loading");
+          button.removeAttribute("aria-busy");
+        });
+        noticeLimit(result.data && result.data.error);
+        return;
+      }
+      if (!result.ok || !pairSaved(keys, decision, result.data)) {
+        var anchor = keys[0];
+        if (!syncDecisionCard(anchor)) render();
+        else paintChrome();
+        noticePairFailure();
+        return;
+      }
+      var saved = {};
+      keys.forEach(function (key) { saved[key] = true; });
+      state.campaigns.forEach(function (row) {
+        if (!saved[row.key]) return;
+        row["결정"] = decision;
+      });
+      state.applications.forEach(function (row) {
+        if (!saved[row.key]) return;
+        row["결정"] = decision;
+      });
+      keys.forEach(function (key) {
+        held[key] = decision === "거절" ? decisionTab : true;
+      });
+      if (!syncDecisionCard(keys[0])) render();
+      else paintChrome();
+      paintWarnings(state.warnings);
+    }).catch(function () {
+      releasePair(keys);
+      var anchor = keys[0];
+      if (!syncDecisionCard(anchor)) render();
+      else paintChrome();
+      noticePairFailure();
+    });
   }
 
   function sendDecision(key, decision, done) {
