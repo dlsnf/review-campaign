@@ -169,9 +169,18 @@ check("pair skips duplicate", facts.pairKeys([
   { key: "레뷰_10_강도윤", gender: "남", decision: "", duplicate: true },
   { key: "레뷰_10_나누리", gender: "여", decision: "" }
 ], false).length === 0);
-check("pair blocks second click", facts.claimPair(true, ["레뷰_10_강도윤", "레뷰_10_나누리"], {}) === false);
-check("pair blocks busy row", facts.claimPair(false, ["레뷰_10_강도윤", "레뷰_10_나누리"], { "레뷰_10_나누리": true }) === false);
-check("pair claim open", facts.claimPair(false, ["레뷰_10_강도윤", "레뷰_10_나누리"], {}) === true);
+check("pair blocks second click", facts.claimPair(["레뷰_10_강도윤", "레뷰_10_나누리"], { "레뷰_10_강도윤": true, "레뷰_10_나누리": true }) === false);
+check("pair blocks busy row", facts.claimPair(["레뷰_10_강도윤", "레뷰_10_나누리"], { "레뷰_10_나누리": true }) === false);
+check("pair claim open", facts.claimPair(["레뷰_10_강도윤", "레뷰_10_나누리"], {}) === true);
+check("pair allows another card", facts.claimPair(["다른_1_남", "다른_1_여"], { "레뷰_10_강도윤": true, "레뷰_10_나누리": true }) === true);
+var decisionRows = [
+  { key: "레뷰_10_강도윤", "결정": "" },
+  { key: "다른_1_남", "결정": "수락" }
+];
+facts.assignDecision(decisionRows, ["레뷰_10_강도윤"], "거절");
+check("assign touches only named key", decisionRows[0]["결정"] === "거절" && decisionRows[1]["결정"] === "수락");
+facts.assignDecision(decisionRows, ["레뷰_10_강도윤"], "");
+check("assign can clear named key", decisionRows[0]["결정"] === "" && decisionRows[1]["결정"] === "수락");
 var decidedPair = [
   { key: "레뷰_10_강도윤", gender: "남", decision: "거절" },
   { key: "레뷰_10_나누리", gender: "여", decision: "거절" }

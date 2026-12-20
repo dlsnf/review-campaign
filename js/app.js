@@ -9,8 +9,9 @@
   var busy = {};
   var batch = {};
   var held = {};
-  var pairFlight = false;
   var pairSession = {};
+  var flightSerial = 0;
+  var keyFlight = {};
   var decisionTab = "미결정";
   var pageSize = 18;
   var shown = { candidates: 0, applications: 0 };
@@ -1159,9 +1160,7 @@
     function step() {
       if (!pending.length) {
         var anchor = saved[saved.length - 1];
-        if (!anchor || !syncDecisionCard(anchor)) render();
-        else paintChrome();
-        paintWarnings(state.warnings);
+        if (anchor) settleCard(anchor);
         return;
       }
       var key = pending.shift();
@@ -1172,9 +1171,7 @@
           if (saved.length) {
             say(gender + " " + total + "건 중 " + saved.length + "건만 저장됐습니다. 나머지는 저장하지 못했습니다.");
           }
-          var failedAnchor = saved.length ? saved[saved.length - 1] : key;
-          if (!syncDecisionCard(failedAnchor)) render();
-          else paintChrome();
+          settleCard(saved.length ? saved[saved.length - 1] : key);
           return;
         }
         saved.push(key);
@@ -1227,12 +1224,8 @@
   }
 
   function genderButton(group, gender, kind) {
-    var rows = genderedRows(group.id, gender);
     var choices = rowDecisions(group.id, gender);
-    var spinning = false;
-    rows.forEach(function (row) {
-      if (batch[row.key] || busy[row.key]) spinning = true;
-    });
+    var spinning = cardSaving(group);
     var cancel = kind === "accept" ? choices.accepted.length > 0 && choices.empty.length === 0 : choices.rejected.length > 0 && choices.empty.length === 0 && choices.accepted.length === 0;
     var action = kind === "accept" ? (cancel ? "수락 취소" : "수락") : (cancel ? "거절 취소" : "거절");
     var tone = gender === "남" ? " is-male" : " is-female";
@@ -1249,7 +1242,7 @@
       button.setAttribute("aria-busy", "true");
     }
     button.addEventListener("click", function () {
-      if (button.disabled) return;
+      if (button.disabled || cardSaving(group)) return;
       var live = rowDecisions(group.id, gender);
       var targets = [];
       var next = kind === "accept" ? "수락" : "거절";
@@ -1270,9 +1263,7 @@
         targets = live.accepted.slice();
       }
       if (!targets.length) return;
-      button.disabled = true;
-      button.classList.add("is-loading");
-      button.setAttribute("aria-busy", "true");
+      lockCard(group.id);
       runGenderWrites(group.id, gender, targets, next);
     });
     return button;
@@ -1361,14 +1352,14 @@
       button.setAttribute("aria-busy", "true");
     }
     button.addEventListener("click", function () {
-      if (button.disabled || pairFlight) return;
+      if (button.disabled || cardSaving(group)) return;
       var live = pairKeyList(group);
       if (live.length < 2) return;
       var current = pairUniform(group, live);
       var next = current === decision ? "" : decision;
       if (next === "수락" && current === "거절" && !window.confirm("거절했던 건이에요. 수락할까요?")) return;
       if (next === "거절" && current === "수락" && !window.confirm("수락했던 건이에요. 거절할까요?")) return;
-      if (typeof facts.claimPair !== "function" || !facts.claimPair(pairFlight, live, busy)) return;
+      if (typeof facts.claimPair !== "function" || !facts.claimPair(live, busy)) return;
       sendPair(group.id, live, next);
     });
     return button;
@@ -1377,10 +1368,7 @@
   function pairControl(group) {
     var keys = pairKeyList(group);
     if (keys.length < 2) return null;
-    var spinning = false;
-    keys.forEach(function (key) {
-      if (batch[key] || busy[key]) spinning = true;
-    });
+    var spinning = cardSaving(group);
     var pair = el("div", "decision-pair");
     pair.appendChild(pairButton(group, "수락", spinning));
     pair.appendChild(pairButton(group, "거절", spinning));
@@ -1823,31 +1811,6 @@
     });
   }
 
-  function buttonsForKey(key) {
-    var row = null;
-    state.campaigns.forEach(function (item) {
-      if (item.key === key) row = item;
-    });
-    if (!row) return [];
-    var gender = genderOf(row["캐릭터"]);
-    if (!gender) return [];
-    var id = facts.groupId(row.key, row["캐릭터"]);
-    var cards = document.querySelectorAll("#candidates .card");
-    var found = [];
-    var i;
-    var j;
-    for (i = 0; i < cards.length; i += 1) {
-      if (cards[i].getAttribute("data-group") !== id) continue;
-      var buttons = cards[i].querySelectorAll("button.accept, button.reject");
-      for (j = 0; j < buttons.length; j += 1) {
-        if (buttons[j].getAttribute("data-gender") === gender) found.push(buttons[j]);
-      }
-      var pairs = cards[i].querySelectorAll("button.pair");
-      for (j = 0; j < pairs.length; j += 1) found.push(pairs[j]);
-    }
-    return found;
-  }
-
   function paintChrome() {
     var platform = document.getElementById("filterPlatform").value;
     var type = document.getElementById("filterType").value;
@@ -1920,12 +1883,107 @@
     return found;
   }
 
-  function releasePair(keys) {
-    pairFlight = false;
+  function cardKeys(group) {
+    var keys = [];
+    var seen = {};
+    if (!group) return keys;
+    group.members.forEach(function (row) {
+      if (row["중복"] || !row.key || seen[row.key]) return;
+      seen[row.key] = true;
+      keys.push(row.key);
+    });
+    return keys;
+  }
+
+  function cardSaving(group) {
+    var keys = cardKeys(group);
+    var i;
+    for (i = 0; i < keys.length; i += 1) {
+      if (batch[keys[i]] || busy[keys[i]]) return true;
+    }
+    return false;
+  }
+
+  function lockCard(groupId) {
+    cardButtons(groupId).forEach(function (button) {
+      button.disabled = true;
+      button.classList.add("is-loading");
+      button.setAttribute("aria-busy", "true");
+    });
+  }
+
+  function listsBusy() {
+    return Object.keys(busy).length > 0 || Object.keys(batch).length > 0;
+  }
+
+  function settleCard(key) {
+    if (syncDecisionCard(key)) paintChrome();
+    else if (!listsBusy()) render();
+    else paintChrome();
+    paintWarnings(state.warnings);
+  }
+
+  function snapshotDecisions(keys) {
+    var wanted = {};
+    var snap = [];
+    keys.forEach(function (key) { wanted[key] = true; });
+    function take(list) {
+      list.forEach(function (row) {
+        if (!wanted[row.key]) return;
+        snap.push({ row: row, decision: row["결정"] });
+      });
+    }
+    take(state.campaigns);
+    take(state.applications);
+    return snap;
+  }
+
+  function restoreDecisions(snap) {
+    snap.forEach(function (item) {
+      item.row["결정"] = item.decision;
+    });
+  }
+
+  function writeDecisions(keys, decision) {
+    facts.assignDecision(state.campaigns, keys, decision);
+    facts.assignDecision(state.applications, keys, decision);
+  }
+
+  // 응답이 늦게 도착해도 그 요청의 키만 바꾸고, 다른 카드의 저장은 그대로 둔다.
+  function beginFlight(keys) {
+    flightSerial += 1;
+    var token = flightSerial;
     keys.forEach(function (key) {
+      busy[key] = true;
+      keyFlight[key] = token;
+    });
+    return token;
+  }
+
+  function flightCurrent(keys, token) {
+    var i;
+    for (i = 0; i < keys.length; i += 1) {
+      if (keyFlight[keys[i]] !== token) return false;
+    }
+    return keys.length > 0;
+  }
+
+  function endFlight(keys, token) {
+    keys.forEach(function (key) {
+      if (keyFlight[key] !== token) return;
       delete busy[key];
       delete batch[key];
+      delete keyFlight[key];
     });
+  }
+
+  function groupIdForKey(key) {
+    var row = null;
+    state.campaigns.forEach(function (item) {
+      if (item.key === key) row = item;
+    });
+    if (!row) return "";
+    return facts.groupId(row.key, row["캐릭터"]);
   }
 
   function pairSaved(keys, decision, data) {
@@ -1939,21 +1997,8 @@
     return true;
   }
 
-  function sendPair(groupId, keys, decision) {
-    if (!facts.claimPair(pairFlight, keys, busy)) return;
-    pairFlight = true;
-    keys.forEach(function (key) {
-      busy[key] = true;
-      batch[key] = true;
-    });
-    var locked = [];
-    cardButtons(groupId).forEach(function (button) {
-      button.disabled = true;
-      button.classList.add("is-loading");
-      button.setAttribute("aria-busy", "true");
-      locked.push(button);
-    });
-    fetch("api/decision.php", {
+  function postDecision(body) {
+    return fetch("api/decision.php", {
       method: "POST",
       credentials: "same-origin",
       headers: {
@@ -1961,7 +2006,7 @@
         "Accept": "application/json",
         "X-CSRF-Token": csrf
       },
-      body: JSON.stringify({ keys: keys, decision: decision })
+      body: JSON.stringify(body)
     }).then(function (response) {
       if (response.status === 401) {
         window.location.href = "login.php";
@@ -1970,116 +2015,87 @@
       return response.json().then(function (data) {
         return { ok: response.ok, status: response.status, data: data };
       });
-    }).then(function (result) {
-      if (!result) return;
-      releasePair(keys);
+    });
+  }
+
+  function rememberDecision(keys, decision) {
+    keys.forEach(function (key) {
+      pairSession[key] = true;
+      held[key] = decision === "거절" ? decisionTab : true;
+    });
+  }
+
+  function sendPair(groupId, keys, decision) {
+    var i;
+    if (typeof facts.claimPair !== "function" || !facts.claimPair(keys, busy)) return;
+    for (i = 0; i < keys.length; i += 1) {
+      if (batch[keys[i]]) return;
+    }
+    var snap = snapshotDecisions(keys);
+    var token = beginFlight(keys);
+    keys.forEach(function (key) { batch[key] = true; });
+    lockCard(groupId);
+    postDecision({ keys: keys, decision: decision }).then(function (result) {
+      if (!result || !flightCurrent(keys, token)) return;
       if (result.status === 429) {
-        locked.forEach(function (button) {
-          button.disabled = false;
-          button.classList.remove("is-loading");
-          button.removeAttribute("aria-busy");
-        });
+        restoreDecisions(snap);
+        endFlight(keys, token);
+        settleCard(keys[0]);
         noticeLimit(result.data && result.data.error);
         return;
       }
       if (!result.ok || !pairSaved(keys, decision, result.data)) {
-        var anchor = keys[0];
-        if (!syncDecisionCard(anchor)) render();
-        else paintChrome();
+        restoreDecisions(snap);
+        endFlight(keys, token);
+        settleCard(keys[0]);
         noticePairFailure();
         return;
       }
-      var saved = {};
-      keys.forEach(function (key) { saved[key] = true; });
-      state.campaigns.forEach(function (row) {
-        if (!saved[row.key]) return;
-        row["결정"] = decision;
-      });
-      state.applications.forEach(function (row) {
-        if (!saved[row.key]) return;
-        row["결정"] = decision;
-      });
-      keys.forEach(function (key) {
-        pairSession[key] = true;
-        held[key] = decision === "거절" ? decisionTab : true;
-      });
-      if (!syncDecisionCard(keys[0])) render();
-      else paintChrome();
-      paintWarnings(state.warnings);
+      writeDecisions(keys, decision);
+      rememberDecision(keys, decision);
+      endFlight(keys, token);
+      settleCard(keys[0]);
     }).catch(function () {
-      releasePair(keys);
-      var anchor = keys[0];
-      if (!syncDecisionCard(anchor)) render();
-      else paintChrome();
+      if (!flightCurrent(keys, token)) return;
+      restoreDecisions(snap);
+      endFlight(keys, token);
+      settleCard(keys[0]);
       noticePairFailure();
     });
   }
 
   function sendDecision(key, decision, done) {
+    var keys = [key];
     if (busy[key]) {
       if (done) done(false);
       return;
     }
-    busy[key] = true;
-    var locked = [];
-    buttonsForKey(key).forEach(function (button) {
-      button.disabled = true;
-      button.classList.add("is-loading");
-      button.setAttribute("aria-busy", "true");
-      locked.push(button);
-    });
-    fetch("api/decision.php", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "X-CSRF-Token": csrf
-      },
-      body: JSON.stringify({ key: key, decision: decision })
-    }).then(function (response) {
-      if (response.status === 401) {
-        window.location.href = "login.php";
-        return null;
-      }
-      return response.json().then(function (data) {
-        return { ok: response.ok, status: response.status, data: data };
-      });
-    }).then(function (result) {
-      if (!result) return;
+    var snap = snapshotDecisions(keys);
+    var token = beginFlight(keys);
+    lockCard(groupIdForKey(key));
+    postDecision({ key: key, decision: decision }).then(function (result) {
+      if (!result || !flightCurrent(keys, token)) return;
       if (!result.ok || !result.data || !result.data.ok) {
-        busy[key] = false;
-        locked.forEach(function (button) {
-          button.disabled = false;
-          button.classList.remove("is-loading");
-          button.removeAttribute("aria-busy");
-        });
+        restoreDecisions(snap);
+        endFlight(keys, token);
         if (result.status === 429) noticeLimit(result.data && result.data.error);
         else say((result.data && result.data.error) || "결정을 저장하지 못했습니다.");
         if (done) done(false);
+        else settleCard(key);
         return;
       }
-      state.campaigns.forEach(function (row) {
-        if (row.key === key) row["결정"] = decision;
-      });
-      state.applications.forEach(function (row) {
-        if (row.key === key) row["결정"] = decision;
-      });
+      writeDecisions(keys, decision);
       held[key] = decision === "거절" ? decisionTab : true;
-      busy[key] = false;
-      if (!syncDecisionCard(key)) render();
-      else paintChrome();
+      endFlight(keys, token);
+      settleCard(key);
       if (done) done(true);
-      else paintWarnings(state.warnings);
     }).catch(function () {
-      busy[key] = false;
-      locked.forEach(function (button) {
-        button.disabled = false;
-        button.classList.remove("is-loading");
-        button.removeAttribute("aria-busy");
-      });
+      if (!flightCurrent(keys, token)) return;
+      restoreDecisions(snap);
+      endFlight(keys, token);
       say("결정을 저장하지 못했습니다.");
       if (done) done(false);
+      else settleCard(key);
     });
   }
 

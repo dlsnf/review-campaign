@@ -193,14 +193,24 @@
     });
   }
 
-  function claimPair(flight, keys, busy) {
-    if (flight) return false;
+  function claimPair(keys, busy) {
     if (!keys || keys.length < 2) return false;
     var i;
     for (i = 0; i < keys.length; i += 1) {
       if (busy && busy[keys[i]]) return false;
     }
     return true;
+  }
+
+  function assignDecision(rows, keys, decision) {
+    var wanted = {};
+    var i;
+    if (!rows || !keys) return;
+    for (i = 0; i < keys.length; i += 1) wanted[keys[i]] = true;
+    for (i = 0; i < rows.length; i += 1) {
+      if (!rows[i] || !wanted[rows[i].key]) continue;
+      rows[i]["결정"] = decision;
+    }
   }
 
   function deadlineSortKey(iso, past) {
@@ -367,6 +377,7 @@
     pairKeys: pairKeys,
     pairSameKeys: pairSameKeys,
     claimPair: claimPair,
+    assignDecision: assignDecision,
     deadlineSortKey: deadlineSortKey,
     isReviewDone: isReviewDone,
     listBucket: listBucket,
