@@ -12,6 +12,8 @@
   var pairSession = {};
   var flightSerial = 0;
   var keyFlight = {};
+  var pairHold = {};
+  var decisionNote = "";
   var decisionTab = "미결정";
   var pageSize = 18;
   var shown = { candidates: 0, applications: 0 };
@@ -254,21 +256,22 @@
   bindPullRefresh();
 
   function say(message) {
+    decisionNote = message || "";
     var banner = document.getElementById("banner");
-    if (!message) {
-      banner.hidden = true;
-      banner.textContent = "";
+    if (!banner) return;
+    if (!decisionNote) {
+      paintWarnings(state.warnings);
       return;
     }
     banner.hidden = false;
-    banner.textContent = message;
+    banner.textContent = decisionNote;
   }
 
   var warningsOpen = false;
 
   function paintWarnings(list) {
     var banner = document.getElementById("banner");
-    if (!banner) return;
+    if (!banner || decisionNote) return;
     if (!list || !list.length) {
       banner.hidden = true;
       banner.textContent = "";
@@ -1164,14 +1167,13 @@
         return;
       }
       var key = pending.shift();
-      sendDecision(key, decision, function (ok) {
+      sendDecision(key, decision, function (ok, message) {
         delete batch[key];
         if (!ok) {
           pending.forEach(function (left) { delete batch[left]; });
-          if (saved.length) {
-            say(gender + " " + total + "건 중 " + saved.length + "건만 저장됐습니다. 나머지는 저장하지 못했습니다.");
-          }
           settleCard(saved.length ? saved[saved.length - 1] : key);
+          if (saved.length) say(gender + " " + total + "건 중 " + saved.length + "건만 저장됐습니다. 나머지는 저장하지 못했습니다.");
+          else if (message) say(message);
           return;
         }
         saved.push(key);
@@ -1225,7 +1227,7 @@
 
   function genderButton(group, gender, kind) {
     var choices = rowDecisions(group.id, gender);
-    var spinning = cardSaving(group);
+    var spinning = genderSaving(group, gender);
     var cancel = kind === "accept" ? choices.accepted.length > 0 && choices.empty.length === 0 : choices.rejected.length > 0 && choices.empty.length === 0 && choices.accepted.length === 0;
     var action = kind === "accept" ? (cancel ? "수락 취소" : "수락") : (cancel ? "거절 취소" : "거절");
     var tone = gender === "남" ? " is-male" : " is-female";
@@ -1242,7 +1244,7 @@
       button.setAttribute("aria-busy", "true");
     }
     button.addEventListener("click", function () {
-      if (button.disabled || cardSaving(group)) return;
+      if (button.disabled || genderSaving(group, gender)) return;
       var live = rowDecisions(group.id, gender);
       var targets = [];
       var next = kind === "accept" ? "수락" : "거절";
@@ -1263,7 +1265,7 @@
         targets = live.accepted.slice();
       }
       if (!targets.length) return;
-      lockCard(group.id);
+      lockGender(group.id, gender);
       runGenderWrites(group.id, gender, targets, next);
     });
     return button;
@@ -1337,17 +1339,19 @@
     return found || "";
   }
 
-  function pairButton(group, decision, spinning) {
+  function pairButton(group, decision) {
     var accept = decision === "수락";
     var cancel = pairUniform(group, pairKeyList(group)) === decision;
     var label = accept ? (cancel ? "둘 다 수락 취소" : "둘 다 수락") : (cancel ? "둘 다 거절 취소" : "둘 다 거절");
     var button = el("button", "btn pair " + (accept ? "pair-accept" : "pair-reject") + (cancel ? " is-on" : ""), label);
+    var spinning = !!pairHold[group.id];
+    var locked = spinning || cardSaving(group);
     button.type = "button";
     button.setAttribute("data-choice", accept ? "pair-accept" : "pair-reject");
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", cancel ? "true" : "false");
+    if (locked) button.disabled = true;
     if (spinning) {
-      button.disabled = true;
       button.classList.add("is-loading");
       button.setAttribute("aria-busy", "true");
     }
@@ -1368,10 +1372,9 @@
   function pairControl(group) {
     var keys = pairKeyList(group);
     if (keys.length < 2) return null;
-    var spinning = cardSaving(group);
     var pair = el("div", "decision-pair");
-    pair.appendChild(pairButton(group, "수락", spinning));
-    pair.appendChild(pairButton(group, "거절", spinning));
+    pair.appendChild(pairButton(group, "수락"));
+    pair.appendChild(pairButton(group, "거절"));
     return pair;
   }
 
@@ -1895,8 +1898,7 @@
     return keys;
   }
 
-  function cardSaving(group) {
-    var keys = cardKeys(group);
+  function keysSaving(keys) {
     var i;
     for (i = 0; i < keys.length; i += 1) {
       if (batch[keys[i]] || busy[keys[i]]) return true;
@@ -1904,12 +1906,47 @@
     return false;
   }
 
-  function lockCard(groupId) {
-    cardButtons(groupId).forEach(function (button) {
+  function cardSaving(group) {
+    return keysSaving(cardKeys(group));
+  }
+
+  function genderSaving(group, gender) {
+    if (!group) return false;
+    if (pairHold[group.id]) return true;
+    var keys = [];
+    genderedRows(group.id, gender).forEach(function (row) { keys.push(row.key); });
+    return keysSaving(keys);
+  }
+
+  function lockButtons(buttons, loading) {
+    buttons.forEach(function (button) {
       button.disabled = true;
+      if (!loading) return;
       button.classList.add("is-loading");
       button.setAttribute("aria-busy", "true");
     });
+  }
+
+  function lockGender(groupId, gender) {
+    var cards = document.querySelectorAll("#candidates .card");
+    var i;
+    var j;
+    for (i = 0; i < cards.length; i += 1) {
+      if (cards[i].getAttribute("data-group") !== groupId) continue;
+      var buttons = cards[i].querySelectorAll(".decision-dock button");
+      var own = [];
+      var pairs = [];
+      for (j = 0; j < buttons.length; j += 1) {
+        if (buttons[j].classList.contains("pair")) pairs.push(buttons[j]);
+        else if (buttons[j].getAttribute("data-gender") === gender) own.push(buttons[j]);
+      }
+      lockButtons(own, true);
+      lockButtons(pairs, false);
+    }
+  }
+
+  function lockCard(groupId) {
+    lockButtons(cardButtons(groupId), true);
   }
 
   function listsBusy() {
@@ -2034,32 +2071,34 @@
     var snap = snapshotDecisions(keys);
     var token = beginFlight(keys);
     keys.forEach(function (key) { batch[key] = true; });
+    pairHold[groupId] = true;
     lockCard(groupId);
+    function finishPair() {
+      if (pairHold[groupId]) delete pairHold[groupId];
+      endFlight(keys, token);
+      settleCard(keys[0]);
+    }
     postDecision({ keys: keys, decision: decision }).then(function (result) {
       if (!result || !flightCurrent(keys, token)) return;
       if (result.status === 429) {
         restoreDecisions(snap);
-        endFlight(keys, token);
-        settleCard(keys[0]);
+        finishPair();
         noticeLimit(result.data && result.data.error);
         return;
       }
       if (!result.ok || !pairSaved(keys, decision, result.data)) {
         restoreDecisions(snap);
-        endFlight(keys, token);
-        settleCard(keys[0]);
+        finishPair();
         noticePairFailure();
         return;
       }
       writeDecisions(keys, decision);
       rememberDecision(keys, decision);
-      endFlight(keys, token);
-      settleCard(keys[0]);
+      finishPair();
     }).catch(function () {
       if (!flightCurrent(keys, token)) return;
       restoreDecisions(snap);
-      endFlight(keys, token);
-      settleCard(keys[0]);
+      finishPair();
       noticePairFailure();
     });
   }
@@ -2072,16 +2111,21 @@
     }
     var snap = snapshotDecisions(keys);
     var token = beginFlight(keys);
-    lockCard(groupIdForKey(key));
     postDecision({ key: key, decision: decision }).then(function (result) {
       if (!result || !flightCurrent(keys, token)) return;
       if (!result.ok || !result.data || !result.data.ok) {
         restoreDecisions(snap);
         endFlight(keys, token);
-        if (result.status === 429) noticeLimit(result.data && result.data.error);
-        else say((result.data && result.data.error) || "결정을 저장하지 못했습니다.");
-        if (done) done(false);
-        else settleCard(key);
+        var message = (result.data && result.data.error) || "결정을 저장하지 못했습니다.";
+        if (result.status === 429) {
+          noticeLimit(result.data && result.data.error);
+          message = "";
+        }
+        if (done) done(false, message);
+        else {
+          settleCard(key);
+          if (message) say(message);
+        }
         return;
       }
       writeDecisions(keys, decision);
@@ -2093,9 +2137,11 @@
       if (!flightCurrent(keys, token)) return;
       restoreDecisions(snap);
       endFlight(keys, token);
-      say("결정을 저장하지 못했습니다.");
-      if (done) done(false);
-      else settleCard(key);
+      if (done) done(false, "결정을 저장하지 못했습니다.");
+      else {
+        settleCard(key);
+        say("결정을 저장하지 못했습니다.");
+      }
     });
   }
 
@@ -2128,6 +2174,7 @@
   document.getElementById("refresh").addEventListener("click", function () {
     held = {};
     pairSession = {};
+    decisionNote = "";
     load(true);
   });
   document.getElementById("decisionTabs").addEventListener("click", function (event) {
