@@ -839,7 +839,40 @@
     return true;
   }
 
+  function groupHasSavedDecision(group) {
+    var i;
+    for (i = 0; i < group.members.length; i += 1) {
+      var saved = group.members[i]["결정"];
+      if (saved === "수락" || saved === "거절") return true;
+    }
+    return false;
+  }
+
+  // 미결정은 행이 아니라 카드 기준이다. 한쪽이라도 수락·거절이 있으면 새로고침 후 탭에서 빠진다.
+  // 이번 화면에서 방금 저장한 카드는 새로고침 전까지 남겨, 반대쪽을 누르거나 취소할 수 있게 한다.
+  function undecidedGroupHits(group, gender, platform, type, query, useHeld) {
+    var matched = false;
+    var heldHere = false;
+    var i;
+    for (i = 0; i < group.members.length; i += 1) {
+      var row = group.members[i];
+      if (useHeld && heldOnTab(row.key, "미결정")) heldHere = true;
+      if (!memberContext(row, gender, platform, type, query)) continue;
+      matched = true;
+    }
+    if (!matched) return false;
+    if (heldHere) return true;
+    if (groupHasSavedDecision(group)) return false;
+    for (i = 0; i < group.members.length; i += 1) {
+      var open = group.members[i];
+      if (!memberContext(open, gender, platform, type, query)) continue;
+      if (passDecision(open, "미결정")) return true;
+    }
+    return false;
+  }
+
   function groupHits(group, gender, platform, type, decision, query, useHeld) {
+    if (decision === "미결정") return undecidedGroupHits(group, gender, platform, type, query, useHeld);
     var i;
     for (i = 0; i < group.members.length; i += 1) {
       var row = group.members[i];
