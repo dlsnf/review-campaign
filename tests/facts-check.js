@@ -138,6 +138,25 @@ check("payout paid is complete status", facts.payoutKind({ "상태": "완료" })
 check("payout ignores reviewing", facts.payoutKind({ "상태": "검수중" }) === "");
 check("payout label waiting", facts.payoutLabel({ "상태": "리뷰 완료" }) === "리뷰완료 · 지급 대기");
 check("payout label paid", facts.payoutLabel({ "상태": "완료" }) === "완료 · 지급 완료");
+check("point payback P", facts.pointAmount("페이백 23,310P") === 23310);
+check("point unit C", facts.pointAmount("4,500C") === 4500);
+check("point cash word", facts.pointAmount("현금포인트 12,000원") === 12000);
+check("point prefers payback over price", facts.pointAmount("구매가 14,700원 → 페이백 14,700C") === 14700);
+check("point later payback wins the pair", facts.pointAmount("구매가 23,900원 페이백 20,000P") === 20000);
+check("point repeated payback once", facts.pointAmount("페이백 23,310원 포인트 23,310원") === 23310);
+check("point two rewards add", facts.pointAmount("페이백 10,000P 포인트 2,000원") === 12000);
+check("point ignores shipping", facts.pointAmount("포인트 5,000원 + 배송비 3,000원") === 5000);
+check("point after guide count", facts.pointAmount("1,000자 포인트 3,000원") === 3000);
+check("point product only", facts.pointAmount("아쿠아뷰 유리세정제 1개") === null);
+check("point photo count", facts.pointAmount("사진 15장 이상") === null);
+check("point ban is not money", facts.pointAmount("포인트 사용 금지") === null);
+check("point percent is not money", facts.pointAmount("페이백 100%") === null);
+check("point fee percent", facts.pointAmount("출금 시 3.3% 공제") === null);
+check("point man", facts.pointAmount("포인트 1.5만") === 15000);
+check("point man cheon", facts.pointAmount("페이백 2만 3천원") === 23000);
+check("point paren payback", facts.pointAmount("페이백 비용(23,310원)") === 23310);
+check("point unit before word", facts.pointAmount("11,900P 페이백") === 11900);
+check("point empty", facts.pointAmount("") === null);
 check("review done stays approval status", facts.isReviewDone({ "상태": "완료" }) === false);
 var sameAccount = facts.uniqueDoneRows([
   { key: "revu_10_강도윤", "캐릭터": "강도윤", "상태": "리뷰완료", "상태확인일": "2026-12-20", "신청일시": "2026-12-01" },

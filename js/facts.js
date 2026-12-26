@@ -248,6 +248,76 @@
     return "";
   }
 
+  function readPointTail(body) {
+    var match = /^(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(\s*만(?:\s*(\d{1,4})\s*천)?|\s*천|\s*[PpCc]|\s*원)?/.exec(body);
+    if (!match) return null;
+    var raw = match[1];
+    var tail = match[2] || "";
+    var rest = body.slice(match[0].length);
+    if (/^\s*[%장자개매일월초회]/.test(rest)) return null;
+    var man = /만/.test(tail);
+    var cheonOnly = !man && /천/.test(tail);
+    var unit = /[PpCc원]/.test(tail);
+    if (!man && !cheonOnly && !unit) {
+      if (raw.indexOf(".") !== -1) return null;
+      if (raw.indexOf(",") === -1 && raw.length < 3) return null;
+    }
+    if (raw.indexOf(".") !== -1 && !man) return null;
+    var base = Number(raw.replace(/,/g, ""));
+    if (!isFinite(base) || base <= 0) return null;
+    var amount = base;
+    if (man) {
+      var cheon = tail.match(/(\d{1,4})\s*천/);
+      amount = Math.round(base * 10000 + (cheon ? Number(cheon[1]) * 1000 : 0));
+    } else if (cheonOnly) amount = Math.round(base * 1000);
+    if (amount <= 0 || amount > 10000000) return null;
+    return amount;
+  }
+
+  function keywordPointHits(text) {
+    var hits = [];
+    var re = /현금\s*포인트|페이백|캐시백|포인트|캐시/g;
+    var match;
+    while ((match = re.exec(text))) {
+      var rest = text.slice(match.index + match[0].length);
+      var gap = /^(?:[\s:：()\[\]·,.~→\-]|비용|금액|지급|약)*/.exec(rest);
+      var skipped = gap ? gap[0].length : 0;
+      if (skipped > 12) continue;
+      var amount = readPointTail(rest.slice(skipped));
+      if (amount == null) continue;
+      hits.push(amount);
+    }
+    return hits;
+  }
+
+  function unitPointHits(text) {
+    var hits = [];
+    var re = /(?:^|[^0-9A-Za-z])(\d{1,3}(?:,\d{3})+|\d+)\s*([PpCc])(?![A-Za-z])/g;
+    var match;
+    while ((match = re.exec(text))) {
+      var amount = Number(match[1].replace(/,/g, ""));
+      if (amount > 0 && amount <= 10000000) hits.push(amount);
+    }
+    return hits;
+  }
+
+  function pointAmount(value) {
+    var text = textOf(value).replace(/[*_`]/g, " ");
+    if (!text.trim()) return null;
+    var keywordHits = keywordPointHits(text);
+    var hits = keywordHits.length ? keywordHits : unitPointHits(text);
+    if (!hits.length) return null;
+    var seen = {};
+    var total = 0;
+    var i;
+    for (i = 0; i < hits.length; i += 1) {
+      if (seen[hits[i]]) continue;
+      seen[hits[i]] = true;
+      total += hits[i];
+    }
+    return total > 0 ? total : null;
+  }
+
   function doneIdentity(row) {
     var record = row || {};
     var key = textOf(record.key).replace(/^\s+|\s+$/g, "");
@@ -466,6 +536,7 @@
     listBucket: listBucket,
     payoutKind: payoutKind,
     payoutLabel: payoutLabel,
+    pointAmount: pointAmount,
     uniqueDoneRows: uniqueDoneRows,
     reviewCheckDate: reviewCheckDate,
     checkedStamp: checkedStamp,

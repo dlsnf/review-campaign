@@ -1750,6 +1750,46 @@
   function hidePayoutTabs() {
     var box = document.getElementById("payoutTabs");
     if (box) box.hidden = true;
+    var total = document.getElementById("payoutTotal");
+    if (total) total.hidden = true;
+  }
+
+  function formatPoints(amount) {
+    return String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "P";
+  }
+
+  function paintPaidTotal(rows, map) {
+    var node = document.getElementById("payoutTotal");
+    if (!node) return;
+    if (decisionTab !== "리뷰완료") {
+      node.hidden = true;
+      return;
+    }
+    var total = 0;
+    var missing = 0;
+    var paid = 0;
+    rows.forEach(function (row) {
+      if (facts.payoutKind(row) !== "완료") return;
+      paid += 1;
+      var linked = map[row.key] || {};
+      var offer = linked["제공내용"] || row["제공내용"] || "";
+      var amount = facts.pointAmount(offer);
+      if (amount == null) {
+        missing += 1;
+        return;
+      }
+      total += amount;
+    });
+    node.hidden = false;
+    if (!paid) {
+      node.textContent = "지급 완료 0P";
+      return;
+    }
+    if (!total && missing) {
+      node.textContent = "지급 완료 금액 없음";
+      return;
+    }
+    node.textContent = "지급 완료 " + formatPoints(total) + (missing ? " · 미기재 " + missing : "");
   }
 
   function syncPayoutTabs(rows) {
@@ -1819,6 +1859,7 @@
     var doneRows = facts.uniqueDoneRows(matchedApplications(gender, platform, type, query, map));
     paintDecisionTabs(groups, gender, platform, type, query, map, doneRows);
     syncPayoutTabs(doneRows);
+    paintPaidTotal(doneRows, map);
     var heading = document.getElementById("candidateHeading");
     if (decisionTab === "선정" || decisionTab === "검수중" || decisionTab === "리뷰완료") {
       heading.textContent = headingFor(decisionTab);

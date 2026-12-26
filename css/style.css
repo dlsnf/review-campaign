@@ -185,6 +185,18 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
 .section-head h2 { font-size: 22px; }
 .head-row { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .head-row h2 { margin: 0; }
+.head-tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.head-tools .sort-box { margin-left: 0; }
+.payout-total {
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #059669;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
 .sort-box {
   display: inline-flex;
   align-items: center;

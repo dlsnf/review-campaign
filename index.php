@@ -40,7 +40,7 @@ function review_skeletons($count) {
   <meta name="theme-color" content="#07070f">
   <title>리뷰체험단</title>
   <link rel="icon" href="img/favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=9">
+  <link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body>
   <a class="skip" href="#candidates">후보로 건너뛰기</a>
@@ -101,17 +101,20 @@ function review_skeletons($count) {
       <div class="section-head">
         <div class="head-row">
           <h2 id="candidateHeading">후보</h2>
-          <label class="sort-box">정렬
-            <select id="sortCampaign">
-              <option value="collected" selected>수집일 최신</option>
-              <option value="deadline">모집마감 임박</option>
-              <option value="picked">선정 최신</option>
-              <option value="submitted">제출일 최신</option>
-              <option value="planned">승인 예정 빠른순</option>
-              <option value="registered">등록 최신</option>
-              <option value="title">제목</option>
-            </select>
-          </label>
+          <div class="head-tools">
+            <label class="sort-box">정렬
+              <select id="sortCampaign">
+                <option value="collected" selected>수집일 최신</option>
+                <option value="deadline">모집마감 임박</option>
+                <option value="picked">선정 최신</option>
+                <option value="submitted">제출일 최신</option>
+                <option value="planned">승인 예정 빠른순</option>
+                <option value="registered">등록 최신</option>
+                <option value="title">제목</option>
+              </select>
+            </label>
+            <p class="payout-total" id="payoutTotal" hidden></p>
+          </div>
         </div>
         <div class="tabs payout-tabs" id="payoutTabs" role="tablist" aria-label="지급" hidden>
           <button type="button" class="tab is-on" role="tab" data-payout="" data-label="전체" aria-selected="true">전체</button>
@@ -137,7 +140,7 @@ function review_skeletons($count) {
     </section>
   </main>
   <script src="js/lock-scale.js"></script>
-  <script src="js/facts.js?v=5"></script>
-  <script src="js/app.js?v=16"></script>
+  <script src="js/facts.js?v=6"></script>
+  <script src="js/app.js?v=17"></script>
 </body>
 </html>
