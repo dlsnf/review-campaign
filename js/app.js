@@ -685,7 +685,7 @@
 
   function renderStats() {
     var campaigns = state.campaigns;
-    document.getElementById("characterLine").textContent = facts.undecidedSummary(characterOrder, campaigns);
+    document.getElementById("characterLine").textContent = facts.undecidedSummary(characterOrder, campaigns, showLateChecked());
     document.getElementById("asof").textContent = state.fetchedAt ? "기준 시각 " + state.fetchedAt : "";
   }
 

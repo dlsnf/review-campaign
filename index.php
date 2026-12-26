@@ -140,7 +140,7 @@ function review_skeletons($count) {
     </section>
   </main>
   <script src="js/lock-scale.js"></script>
-  <script src="js/facts.js?v=7"></script>
-  <script src="js/app.js?v=18"></script>
+  <script src="js/facts.js?v=8"></script>
+  <script src="js/app.js?v=19"></script>
 </body>
 </html>

@@ -234,15 +234,32 @@ check("jinibak stays", facts.characterAlias(" 지니박 ") === "지니박");
 check("other character stays", facts.characterAlias("강도윤") === "강도윤");
 var summaryOrder = ["나누리", "이다영", "강도윤", "박진영", "지니박", "스텔라"];
 var summaryRows = [
-  { "캐릭터": "박진영", "결정": "", "마감지남": false },
-  { "캐릭터": "지니박", "결정": "", "마감지남": false },
-  { "캐릭터": "지니박", "결정": "수락", "마감지남": false },
-  { "캐릭터": "박진영", "결정": "", "마감지남": true },
-  { "캐릭터": "나누리", "결정": "", "마감지남": false }
+  { key: "revu_1_박진영", "캐릭터": "박진영", "결정": "", "마감지남": false },
+  { key: "revu_2_지니박", "캐릭터": "지니박", "결정": "", "마감지남": false },
+  { key: "revu_3_지니박", "캐릭터": "지니박", "결정": "수락", "마감지남": false },
+  { key: "revu_4_박진영", "캐릭터": "박진영", "결정": "", "마감지남": true },
+  { key: "revu_5_나누리", "캐릭터": "나누리", "결정": "", "마감지남": false }
 ];
 var summary = facts.undecidedSummary(summaryOrder, summaryRows);
 check("summary merges jinyoung into jinibak", summary === "미결정 · 나누리 1 · 이다영 0 · 강도윤 0 · 지니박 2 · 스텔라 0");
 check("summary hides jinyoung label", summary.indexOf("박진영") === -1);
+var decidedMate = facts.undecidedSummary(summaryOrder, [
+  { key: "post_1_강도윤", "캐릭터": "강도윤", "결정": "", "마감지남": false },
+  { key: "post_1_나누리", "캐릭터": "나누리", "결정": "수락", "마감지남": false },
+  { key: "post_2_지니박", "캐릭터": "지니박", "결정": "", "마감지남": false },
+  { key: "post_2_이다영", "캐릭터": "이다영", "결정": "거절", "마감지남": false }
+]);
+check("summary drops a side when the card is decided", decidedMate === "미결정 · 나누리 0 · 이다영 0 · 강도윤 0 · 지니박 0 · 스텔라 0");
+var bothOpen = facts.undecidedSummary(summaryOrder, [
+  { key: "post_3_강도윤", "캐릭터": "강도윤", "결정": "", "마감지남": false },
+  { key: "post_3_나누리", "캐릭터": "나누리", "결정": "", "마감지남": false }
+]);
+check("summary keeps both open sides", bothOpen === "미결정 · 나누리 1 · 이다영 0 · 강도윤 1 · 지니박 0 · 스텔라 0");
+var pastOnly = [
+  { key: "post_4_강도윤", "캐릭터": "강도윤", "결정": "", "마감지남": true }
+];
+check("summary hides past unless asked", facts.undecidedSummary(summaryOrder, pastOnly) === "미결정 · 나누리 0 · 이다영 0 · 강도윤 0 · 지니박 0 · 스텔라 0");
+check("summary keeps past when included", facts.undecidedSummary(summaryOrder, pastOnly, true) === "미결정 · 나누리 0 · 이다영 0 · 강도윤 1 · 지니박 0 · 스텔라 0");
 
 var openPair = [
   { key: "레뷰_10_강도윤", gender: "남", decision: "" },

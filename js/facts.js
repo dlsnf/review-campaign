@@ -224,11 +224,34 @@
     return text;
   }
 
-  function undecidedSummary(order, rows) {
+  function undecidedCardOpen(members, includePast) {
+    var saved = false;
+    var open = false;
+    var i;
+    for (i = 0; i < members.length; i += 1) {
+      var decision = members[i]["결정"];
+      if (decision === "수락" || decision === "거절") saved = true;
+      if (decision === "" && (includePast || !members[i]["마감지남"])) open = true;
+    }
+    return !saved && open;
+  }
+
+  function undecidedSummary(order, rows, includePast) {
     var canonical = {};
     (order || []).forEach(function (name) {
       var raw = textOf(name).replace(/^\s+|\s+$/g, "");
       if (raw && characterAlias(raw) === raw) canonical[raw] = true;
+    });
+    var groups = {};
+    (rows || []).forEach(function (row) {
+      if (!row) return;
+      var id = groupId(row.key, row["캐릭터"]);
+      if (!groups[id]) groups[id] = [];
+      groups[id].push(row);
+    });
+    var visible = {};
+    Object.keys(groups).forEach(function (id) {
+      if (undecidedCardOpen(groups[id], includePast)) visible[id] = true;
     });
     var emitted = {};
     var parts = [];
@@ -240,7 +263,8 @@
       emitted[label] = true;
       var total = 0;
       (rows || []).forEach(function (row) {
-        if (!row || row["결정"] !== "" || row["마감지남"]) return;
+        if (!row || row["결정"] !== "" || (!includePast && row["마감지남"])) return;
+        if (!visible[groupId(row.key, row["캐릭터"])]) return;
         if (characterAlias(row["캐릭터"]) !== label) return;
         total += 1;
       });
