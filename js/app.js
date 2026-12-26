@@ -1559,9 +1559,9 @@
     var reviewing = String(row["상태"] || "").replace(/\s+/g, "") === "검수중";
     var badges = el("div", "meta");
     if (row["상태"]) {
-      var offer = campaignFields(row)["제공내용"] || "";
-      var view = facts.doneView(row, offer);
-      var payoutText = facts.doneViewLabel(row, offer);
+      var evidence = payoutEvidence(row);
+      var view = facts.doneView(row, evidence.offer, evidence.note);
+      var payoutText = facts.doneViewLabel(row, evidence.offer, evidence.note);
       var tone = view === "체험" ? "badge is-exp" : badgeClass(row["상태"]);
       badges.appendChild(el("span", tone, payoutText || row["상태"]));
     }
@@ -1757,9 +1757,17 @@
     return String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "P";
   }
 
-  function offerOf(row, map) {
-    var linked = (map && map[row.key]) || {};
-    return linked["제공내용"] || row["제공내용"] || "";
+  function payoutEvidence(row, map) {
+    var linked = (map && map[row.key]) || (campaignMap()[row.key] || {});
+    return {
+      offer: linked["제공내용"] || row["제공내용"] || "",
+      note: [linked["유형"] || "", linked["신청조건"] || "", row["유형"] || "", row["메모"] || ""].join("\n")
+    };
+  }
+
+  function doneViewOf(row, map) {
+    var evidence = payoutEvidence(row, map);
+    return facts.doneView(row, evidence.offer, evidence.note);
   }
 
   function paintPaidTotal(rows, map) {
@@ -1772,8 +1780,9 @@
     var total = 0;
     var paid = 0;
     rows.forEach(function (row) {
-      var offer = offerOf(row, map);
-      if (facts.doneView(row, offer) !== "완료") return;
+      var evidence = payoutEvidence(row, map);
+      if (facts.doneView(row, evidence.offer, evidence.note) !== "완료") return;
+      var offer = evidence.offer;
       var amount = facts.pointAmount(offer);
       if (amount == null) return;
       paid += 1;
@@ -1793,7 +1802,7 @@
     var paid = 0;
     var experience = 0;
     rows.forEach(function (row) {
-      var view = facts.doneView(row, offerOf(row, map));
+      var view = doneViewOf(row, map);
       if (view === "대기") waiting += 1;
       else if (view === "완료") paid += 1;
       else if (view === "체험") experience += 1;
@@ -1861,7 +1870,7 @@
       heading.textContent = headingFor(decisionTab);
       var pickedRows = decisionTab === "리뷰완료" ? doneRows.filter(function (row) {
         if (!payoutFilter) return true;
-        return facts.doneView(row, offerOf(row, map)) === payoutFilter;
+        return doneViewOf(row, map) === payoutFilter;
       }) : state.applications.filter(function (row) {
         if (!matchesApp(row, gender, platform, type, query, map)) return false;
         return facts.listBucket(row) === decisionTab;

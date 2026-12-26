@@ -303,19 +303,34 @@
     return "";
   }
 
-  function doneView(row, offer) {
-    var kind = payoutKind(row);
-    if (kind === "대기") return "대기";
-    if (kind !== "완료") return "";
-    if (pointAmount(offer) == null) return "체험";
-    return "완료";
+  function compactNote(value) {
+    return textOf(value).replace(/\s+/g, "");
   }
 
-  function doneViewLabel(row, offer) {
-    var view = doneView(row, offer);
+  // 리뷰 승인은 리뷰완료로 남고, 캐시백 약정이 없다고 적힌 제공형만 체험완료다.
+  // 금액이 안 보이거나 포인트 이력이 비어 있다는 사실만으로 체험완료로 올리지 않는다.
+  function confirmedNoCashback(value) {
+    var text = compactNote(value);
+    if (!text) return false;
+    var absent = /지급대상없음|지급비대상/.test(text);
+    var provision = /제품제공형|서비스제공형|상품제공형|제공형|제품제공|서비스제공/.test(text);
+    return absent && provision;
+  }
+
+  function doneView(row, offer, note) {
+    var kind = payoutKind(row);
+    if (kind === "완료") return "완료";
+    if (kind !== "대기") return "";
+    if (pointAmount(offer) != null) return "대기";
+    if (confirmedNoCashback(textOf(offer) + "\n" + textOf(note))) return "체험";
+    return "대기";
+  }
+
+  function doneViewLabel(row, offer, note) {
+    var view = doneView(row, offer, note);
     if (view === "대기") return "리뷰완료 · 지급 대기";
     if (view === "완료") return "완료 · 지급 완료";
-    if (view === "체험") return "완료 · 체험완료";
+    if (view === "체험") return "리뷰완료 · 체험완료";
     return "";
   }
 
