@@ -218,6 +218,37 @@
     return (past ? "1" : "0") + iso;
   }
 
+  function characterAlias(name) {
+    var text = textOf(name).replace(/^\s+|\s+$/g, "");
+    if (text === "박진영") return "지니박";
+    return text;
+  }
+
+  function undecidedSummary(order, rows) {
+    var canonical = {};
+    (order || []).forEach(function (name) {
+      var raw = textOf(name).replace(/^\s+|\s+$/g, "");
+      if (raw && characterAlias(raw) === raw) canonical[raw] = true;
+    });
+    var emitted = {};
+    var parts = [];
+    (order || []).forEach(function (name) {
+      var raw = textOf(name).replace(/^\s+|\s+$/g, "");
+      var label = characterAlias(raw);
+      if (!label || emitted[label]) return;
+      if (label !== raw && canonical[label]) return;
+      emitted[label] = true;
+      var total = 0;
+      (rows || []).forEach(function (row) {
+        if (!row || row["결정"] !== "" || row["마감지남"]) return;
+        if (characterAlias(row["캐릭터"]) !== label) return;
+        total += 1;
+      });
+      parts.push(label + " " + total);
+    });
+    return "미결정 · " + parts.join(" · ");
+  }
+
   function statusCompact(row) {
     return textOf((row || {})["상태"]).replace(/\s+/g, "");
   }
@@ -532,6 +563,8 @@
     claimPair: claimPair,
     assignDecision: assignDecision,
     deadlineSortKey: deadlineSortKey,
+    characterAlias: characterAlias,
+    undecidedSummary: undecidedSummary,
     isReviewDone: isReviewDone,
     listBucket: listBucket,
     payoutKind: payoutKind,

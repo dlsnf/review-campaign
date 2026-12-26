@@ -229,6 +229,20 @@ check("december register before january check", facts.registeredStamp({ "메모"
 check("selected prefers status date", facts.selectedStamp({ "상태확인일": "2026-12-07", "신청일시": "2026-12-01 09:00" }) === "2026-12-07");
 check("selected falls back to applied time", facts.selectedStamp({ "신청일시": "2026-12-01 09:30" }) === "2026-12-01T09:30");
 check("selected empty stays empty", facts.selectedStamp({}) === "");
+check("jinyoung aliases to jinibak", facts.characterAlias("박진영") === "지니박");
+check("jinibak stays", facts.characterAlias(" 지니박 ") === "지니박");
+check("other character stays", facts.characterAlias("강도윤") === "강도윤");
+var summaryOrder = ["나누리", "이다영", "강도윤", "박진영", "지니박", "스텔라"];
+var summaryRows = [
+  { "캐릭터": "박진영", "결정": "", "마감지남": false },
+  { "캐릭터": "지니박", "결정": "", "마감지남": false },
+  { "캐릭터": "지니박", "결정": "수락", "마감지남": false },
+  { "캐릭터": "박진영", "결정": "", "마감지남": true },
+  { "캐릭터": "나누리", "결정": "", "마감지남": false }
+];
+var summary = facts.undecidedSummary(summaryOrder, summaryRows);
+check("summary merges jinyoung into jinibak", summary === "미결정 · 나누리 1 · 이다영 0 · 강도윤 0 · 지니박 2 · 스텔라 0");
+check("summary hides jinyoung label", summary.indexOf("박진영") === -1);
 
 var openPair = [
   { key: "레뷰_10_강도윤", gender: "남", decision: "" },

@@ -685,11 +685,7 @@
 
   function renderStats() {
     var campaigns = state.campaigns;
-    document.getElementById("characterLine").textContent = "미결정 · " + characterOrder.map(function (name) {
-      return name + " " + count(campaigns, function (row) {
-        return row["캐릭터"] === name && undecidedOpen(row);
-      });
-    }).join(" · ");
+    document.getElementById("characterLine").textContent = facts.undecidedSummary(characterOrder, campaigns);
     document.getElementById("asof").textContent = state.fetchedAt ? "기준 시각 " + state.fetchedAt : "";
   }
 
