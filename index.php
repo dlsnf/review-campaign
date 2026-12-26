@@ -40,7 +40,7 @@ function review_skeletons($count) {
   <meta name="theme-color" content="#07070f">
   <title>리뷰체험단</title>
   <link rel="icon" href="img/favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=10">
+  <link rel="stylesheet" href="css/style.css?v=11">
 </head>
 <body>
   <a class="skip" href="#candidates">후보로 건너뛰기</a>
@@ -120,6 +120,7 @@ function review_skeletons($count) {
           <button type="button" class="tab is-on" role="tab" data-payout="" data-label="전체" aria-selected="true">전체</button>
           <button type="button" class="tab" role="tab" data-payout="대기" data-label="지급 대기" aria-selected="false">지급 대기</button>
           <button type="button" class="tab" role="tab" data-payout="완료" data-label="지급 완료" aria-selected="false">지급 완료</button>
+          <button type="button" class="tab" role="tab" data-payout="체험" data-label="체험완료" aria-selected="false">체험완료</button>
         </div>
       </div>
       <div id="candidates" class="cards" aria-busy="true"><?php echo review_skeletons(3); ?></div>
@@ -140,7 +141,7 @@ function review_skeletons($count) {
     </section>
   </main>
   <script src="js/lock-scale.js"></script>
-  <script src="js/facts.js?v=8"></script>
-  <script src="js/app.js?v=19"></script>
+  <script src="js/facts.js?v=9"></script>
+  <script src="js/app.js?v=20"></script>
 </body>
 </html>

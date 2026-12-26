@@ -303,6 +303,22 @@
     return "";
   }
 
+  function doneView(row, offer) {
+    var kind = payoutKind(row);
+    if (kind === "대기") return "대기";
+    if (kind !== "완료") return "";
+    if (pointAmount(offer) == null) return "체험";
+    return "완료";
+  }
+
+  function doneViewLabel(row, offer) {
+    var view = doneView(row, offer);
+    if (view === "대기") return "리뷰완료 · 지급 대기";
+    if (view === "완료") return "완료 · 지급 완료";
+    if (view === "체험") return "완료 · 체험완료";
+    return "";
+  }
+
   function readPointTail(body) {
     var match = /^(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(\s*만(?:\s*(\d{1,4})\s*천)?|\s*천|\s*[PpCc]|\s*원)?/.exec(body);
     if (!match) return null;
@@ -593,6 +609,8 @@
     listBucket: listBucket,
     payoutKind: payoutKind,
     payoutLabel: payoutLabel,
+    doneView: doneView,
+    doneViewLabel: doneViewLabel,
     pointAmount: pointAmount,
     uniqueDoneRows: uniqueDoneRows,
     reviewCheckDate: reviewCheckDate,

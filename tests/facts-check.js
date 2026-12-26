@@ -138,6 +138,13 @@ check("payout paid is complete status", facts.payoutKind({ "상태": "완료" })
 check("payout ignores reviewing", facts.payoutKind({ "상태": "검수중" }) === "");
 check("payout label waiting", facts.payoutLabel({ "상태": "리뷰 완료" }) === "리뷰완료 · 지급 대기");
 check("payout label paid", facts.payoutLabel({ "상태": "완료" }) === "완료 · 지급 완료");
+check("waiting point stays pending", facts.doneView({ "상태": "리뷰완료" }, "페이백 5,000P") === "대기");
+check("paid point is payout done", facts.doneView({ "상태": "완료" }, "페이백 5,000P") === "완료");
+check("paid product is experience", facts.doneView({ "상태": "완료" }, "샴푸 1개") === "체험");
+check("paid blank offer is experience", facts.doneView({ "상태": "완료" }, "") === "체험");
+check("reviewing is not a done view", facts.doneView({ "상태": "검수중" }, "페이백 5,000P") === "");
+check("experience label", facts.doneViewLabel({ "상태": "완료" }, "제품 제공") === "완료 · 체험완료");
+check("pending label ignores points", facts.doneViewLabel({ "상태": "리뷰완료" }, "포인트 3,000원") === "리뷰완료 · 지급 대기");
 check("point payback P", facts.pointAmount("페이백 23,310P") === 23310);
 check("point unit C", facts.pointAmount("4,500C") === 4500);
 check("point cash word", facts.pointAmount("현금포인트 12,000원") === 12000);

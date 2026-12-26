@@ -442,7 +442,7 @@
     if (known[saved.decision]) decisionTab = saved.decision;
     if (saved.gender === "남" || saved.gender === "여") genderTab = saved.gender;
     if (saved.appGender === "남" || saved.appGender === "여") appGenderTab = saved.appGender;
-    if (saved.payout === "대기" || saved.payout === "완료") payoutFilter = saved.payout;
+    if (saved.payout === "대기" || saved.payout === "완료" || saved.payout === "체험") payoutFilter = saved.payout;
     var late = document.getElementById("showLate");
     if (late) late.checked = saved.showLate === true;
     setDecisionTab(decisionTab);
@@ -1559,8 +1559,11 @@
     var reviewing = String(row["상태"] || "").replace(/\s+/g, "") === "검수중";
     var badges = el("div", "meta");
     if (row["상태"]) {
-      var payoutText = facts.payoutLabel(row);
-      badges.appendChild(el("span", badgeClass(row["상태"]), payoutText || row["상태"]));
+      var offer = campaignFields(row)["제공내용"] || "";
+      var view = facts.doneView(row, offer);
+      var payoutText = facts.doneViewLabel(row, offer);
+      var tone = view === "체험" ? "badge is-exp" : badgeClass(row["상태"]);
+      badges.appendChild(el("span", tone, payoutText || row["상태"]));
     }
     if (!reviewing && row["리뷰디데이"]) badges.appendChild(el("span", "badge", "리뷰 " + row["리뷰디데이"]));
     if (badges.childNodes.length) body.appendChild(badges);
@@ -1754,6 +1757,11 @@
     return String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "P";
   }
 
+  function offerOf(row, map) {
+    var linked = (map && map[row.key]) || {};
+    return linked["제공내용"] || row["제공내용"] || "";
+  }
+
   function paintPaidTotal(rows, map) {
     var node = document.getElementById("payoutTotal");
     if (!node) return;
@@ -1762,33 +1770,20 @@
       return;
     }
     var total = 0;
-    var missing = 0;
     var paid = 0;
     rows.forEach(function (row) {
-      if (facts.payoutKind(row) !== "완료") return;
-      paid += 1;
-      var linked = map[row.key] || {};
-      var offer = linked["제공내용"] || row["제공내용"] || "";
+      var offer = offerOf(row, map);
+      if (facts.doneView(row, offer) !== "완료") return;
       var amount = facts.pointAmount(offer);
-      if (amount == null) {
-        missing += 1;
-        return;
-      }
+      if (amount == null) return;
+      paid += 1;
       total += amount;
     });
     node.hidden = false;
-    if (!paid) {
-      node.textContent = "지급 완료 0P";
-      return;
-    }
-    if (!total && missing) {
-      node.textContent = "지급 완료 금액 없음";
-      return;
-    }
-    node.textContent = "지급 완료 " + formatPoints(total) + (missing ? " · 미기재 " + missing : "");
+    node.textContent = paid ? "지급 완료 " + formatPoints(total) : "지급 완료 0P";
   }
 
-  function syncPayoutTabs(rows) {
+  function syncPayoutTabs(rows, map) {
     var box = document.getElementById("payoutTabs");
     if (!box) return;
     var show = decisionTab === "리뷰완료";
@@ -1796,15 +1791,20 @@
     if (!show) return;
     var waiting = 0;
     var paid = 0;
+    var experience = 0;
     rows.forEach(function (row) {
-      var kind = facts.payoutKind(row);
-      if (kind === "대기") waiting += 1;
-      else if (kind === "완료") paid += 1;
+      var view = facts.doneView(row, offerOf(row, map));
+      if (view === "대기") waiting += 1;
+      else if (view === "완료") paid += 1;
+      else if (view === "체험") experience += 1;
     });
     box.querySelectorAll(".tab[data-payout]").forEach(function (tab) {
       var kind = tab.getAttribute("data-payout") || "";
       var label = tab.getAttribute("data-label") || "";
-      var total = kind === "대기" ? waiting : (kind === "완료" ? paid : rows.length);
+      var total = rows.length;
+      if (kind === "대기") total = waiting;
+      if (kind === "완료") total = paid;
+      if (kind === "체험") total = experience;
       var on = kind === payoutFilter;
       tab.classList.toggle("is-on", on);
       tab.setAttribute("aria-selected", on ? "true" : "false");
@@ -1854,14 +1854,14 @@
     var groups = buildGroups(state.campaigns);
     var doneRows = facts.uniqueDoneRows(matchedApplications(gender, platform, type, query, map));
     paintDecisionTabs(groups, gender, platform, type, query, map, doneRows);
-    syncPayoutTabs(doneRows);
+    syncPayoutTabs(doneRows, map);
     paintPaidTotal(doneRows, map);
     var heading = document.getElementById("candidateHeading");
     if (decisionTab === "선정" || decisionTab === "검수중" || decisionTab === "리뷰완료") {
       heading.textContent = headingFor(decisionTab);
       var pickedRows = decisionTab === "리뷰완료" ? doneRows.filter(function (row) {
         if (!payoutFilter) return true;
-        return facts.payoutKind(row) === payoutFilter;
+        return facts.doneView(row, offerOf(row, map)) === payoutFilter;
       }) : state.applications.filter(function (row) {
         if (!matchesApp(row, gender, platform, type, query, map)) return false;
         return facts.listBucket(row) === decisionTab;
@@ -1873,6 +1873,7 @@
       if (decisionTab === "리뷰완료" && !payoutFilter) emptyPicked = "리뷰를 마친 신청이 없습니다.";
       if (decisionTab === "리뷰완료" && payoutFilter === "대기") emptyPicked = "지급 대기인 신청이 없습니다.";
       if (decisionTab === "리뷰완료" && payoutFilter === "완료") emptyPicked = "지급이 완료된 신청이 없습니다.";
+      if (decisionTab === "리뷰완료" && payoutFilter === "체험") emptyPicked = "체험이 완료된 신청이 없습니다.";
       showList("candidates", picked, applicationCard, emptyPicked);
     } else {
       heading.textContent = decisionTab === "신청전" ? "신청 전" : "후보";
@@ -2349,7 +2350,7 @@
       var tab = event.target.closest(".tab");
       if (!tab || !payoutTabs.contains(tab)) return;
       var value = tab.getAttribute("data-payout") || "";
-      if (value !== "" && value !== "대기" && value !== "완료") return;
+      if (value !== "" && value !== "대기" && value !== "완료" && value !== "체험") return;
       payoutFilter = value;
       saveFilters();
       render();
