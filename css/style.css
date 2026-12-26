@@ -624,7 +624,9 @@ html.can-pull-refresh body { overscroll-behavior-y: none; }
 .badge.is-wait { background: rgba(245, 166, 35, 0.16); color: #f6c56a; }
 .badge.is-blue { background: #2563eb; color: #fff; }
 .badge.is-ok { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; }
+.badge.is-paid { background: #059669; color: #fff; }
 .badge.is-no { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
+.payout-tabs { width: 100%; }
 .line { margin: 0; color: var(--muted-strong); font-size: 15px; line-height: 1.5; }
 .line.guide { color: var(--fg); }
 .line strong { color: var(--fg); font-weight: 700; }

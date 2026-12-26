@@ -226,12 +226,95 @@
     var status = statusCompact(row);
     if (status === "승인") return "선정";
     if (status === "검수중") return "검수중";
-    if (status === "리뷰완료") return "리뷰완료";
+    if (status === "리뷰완료" || status === "완료") return "리뷰완료";
     return "";
   }
 
   function isReviewDone(row) {
     return statusCompact(row) === "리뷰완료";
+  }
+
+  function payoutKind(row) {
+    var status = statusCompact(row);
+    if (status === "리뷰완료") return "대기";
+    if (status === "완료") return "완료";
+    return "";
+  }
+
+  function payoutLabel(row) {
+    var kind = payoutKind(row);
+    if (kind === "대기") return "리뷰완료 · 지급 대기";
+    if (kind === "완료") return "완료 · 지급 완료";
+    return "";
+  }
+
+  function doneIdentity(row) {
+    var record = row || {};
+    var key = textOf(record.key).replace(/^\s+|\s+$/g, "");
+    var account = textOf(record["캐릭터"]).replace(/^\s+|\s+$/g, "");
+    if (!account) return "\0" + key;
+    return account + "\0" + groupId(key, account);
+  }
+
+  function preferDoneRow(next, current) {
+    var nextPaid = payoutKind(next) === "완료" ? 1 : 0;
+    var currentPaid = payoutKind(current) === "완료" ? 1 : 0;
+    if (nextPaid !== currentPaid) return nextPaid > currentPaid;
+    var nextStamp = textOf(next["상태확인일"]) + "\0" + textOf(next["신청일시"]);
+    var currentStamp = textOf(current["상태확인일"]) + "\0" + textOf(current["신청일시"]);
+    return nextStamp > currentStamp;
+  }
+
+  function uniqueDoneRows(rows) {
+    var items = [];
+    (rows || []).forEach(function (row) {
+      if (listBucket(row) !== "리뷰완료") return;
+      items.push(row);
+    });
+    var parent = [];
+    function find(index) {
+      var root = index;
+      while (parent[root] !== root) root = parent[root];
+      while (parent[index] !== root) {
+        var next = parent[index];
+        parent[index] = root;
+        index = next;
+      }
+      return root;
+    }
+    function unite(left, right) {
+      var a = find(left);
+      var b = find(right);
+      if (a !== b) parent[b] = a;
+    }
+    var byIdentity = {};
+    var byKey = {};
+    var i;
+    for (i = 0; i < items.length; i += 1) {
+      parent[i] = i;
+      var id = doneIdentity(items[i]);
+      var key = textOf(items[i].key).replace(/^\s+|\s+$/g, "");
+      if (Object.prototype.hasOwnProperty.call(byIdentity, id)) unite(i, byIdentity[id]);
+      else byIdentity[id] = i;
+      if (key) {
+        if (Object.prototype.hasOwnProperty.call(byKey, key)) unite(i, byKey[key]);
+        else byKey[key] = i;
+      }
+    }
+    var best = {};
+    var order = [];
+    for (i = 0; i < items.length; i += 1) {
+      var root = find(i);
+      if (!Object.prototype.hasOwnProperty.call(best, root)) {
+        best[root] = items[i];
+        order.push(root);
+        continue;
+      }
+      if (preferDoneRow(items[i], best[root])) best[root] = items[i];
+    }
+    var out = [];
+    for (i = 0; i < order.length; i += 1) out.push(best[order[i]]);
+    return out;
   }
 
   function dateBeside(text, year, anchor, fromEnd) {
@@ -381,6 +464,9 @@
     deadlineSortKey: deadlineSortKey,
     isReviewDone: isReviewDone,
     listBucket: listBucket,
+    payoutKind: payoutKind,
+    payoutLabel: payoutLabel,
+    uniqueDoneRows: uniqueDoneRows,
     reviewCheckDate: reviewCheckDate,
     checkedStamp: checkedStamp,
     registeredStamp: registeredStamp,

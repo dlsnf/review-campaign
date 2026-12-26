@@ -129,6 +129,66 @@ check("bucket spaced done", facts.listBucket({ "상태": "리뷰 완료" }) === 
 check("bucket spaced reviewing", facts.listBucket({ "상태": "검수 중" }) === "검수중");
 check("bucket waiting empty", facts.listBucket({ "상태": "대기" }) === "");
 check("bucket rejected empty", facts.listBucket({ "상태": "반려" }) === "");
+check("bucket paid status joins review done", facts.listBucket({ "상태": "완료", "메모": "지급 대기" }) === "리뷰완료");
+check("bucket spaced paid status", facts.listBucket({ "상태": "완 료" }) === "리뷰완료");
+check("bucket approval complete stays out", facts.listBucket({ "상태": "승인완료" }) === "");
+check("paid memo does not leave review", facts.listBucket({ "상태": "검수중", "메모": "완료" }) === "검수중");
+check("payout waiting is review status", facts.payoutKind({ "상태": "리뷰완료", "메모": "지급 완료" }) === "대기");
+check("payout paid is complete status", facts.payoutKind({ "상태": "완료" }) === "완료");
+check("payout ignores reviewing", facts.payoutKind({ "상태": "검수중" }) === "");
+check("payout label waiting", facts.payoutLabel({ "상태": "리뷰 완료" }) === "리뷰완료 · 지급 대기");
+check("payout label paid", facts.payoutLabel({ "상태": "완료" }) === "완료 · 지급 완료");
+check("review done stays approval status", facts.isReviewDone({ "상태": "완료" }) === false);
+var sameAccount = facts.uniqueDoneRows([
+  { key: "revu_10_강도윤", "캐릭터": "강도윤", "상태": "리뷰완료", "상태확인일": "2026-12-20", "신청일시": "2026-12-01" },
+  { key: "revu_10_강도윤", "캐릭터": "강도윤", "상태": "완료", "상태확인일": "2026-12-01", "신청일시": "2026-12-01" }
+]);
+check("same account and post keeps paid row", sameAccount.length === 1 && sameAccount[0]["상태"] === "완료");
+var laterCheck = facts.uniqueDoneRows([
+  { key: "revu_11_강도윤", "캐릭터": "강도윤", "상태": "리뷰완료", "상태확인일": "2026-12-02" },
+  { key: "revu_11", "캐릭터": "강도윤", "상태": "리뷰완료", "상태확인일": "2026-12-20" }
+]);
+check("same post keeps later check", laterCheck.length === 1 && laterCheck[0]["상태확인일"] === "2026-12-20");
+var splitAccounts = facts.uniqueDoneRows([
+  { key: "revu_12_강도윤", "캐릭터": "강도윤", "상태": "완료" },
+  { key: "revu_12_나누리", "캐릭터": "나누리", "상태": "리뷰완료" }
+]);
+check("different accounts stay apart", splitAccounts.length === 2);
+var splitPosts = facts.uniqueDoneRows([
+  { key: "revu_13_강도윤", "캐릭터": "강도윤", "상태": "완료" },
+  { key: "revu_14_강도윤", "캐릭터": "강도윤", "상태": "완료" }
+]);
+check("same account different posts stay", splitPosts.length === 2);
+var blankAccount = facts.uniqueDoneRows([
+  { key: "revu_16_강도윤", "캐릭터": "강도윤", "상태": "리뷰완료" },
+  { key: "revu_16_강도윤", "캐릭터": "", "상태": "완료" }
+]);
+check("same key collapses when account cell is blank", blankAccount.length === 1 && blankAccount[0]["상태"] === "완료");
+check("reviewing excluded from done rows", facts.uniqueDoneRows([
+  { key: "revu_15_강도윤", "캐릭터": "강도윤", "상태": "검수중" }
+]).length === 0);
+var snapshot = [];
+var snapshotIndex;
+for (snapshotIndex = 0; snapshotIndex < 5; snapshotIndex += 1) {
+  snapshot.push({ key: "review_" + snapshotIndex + "_강도윤", "캐릭터": "강도윤", "상태": "검수중" });
+}
+for (snapshotIndex = 0; snapshotIndex < 2; snapshotIndex += 1) {
+  snapshot.push({ key: "wait_" + snapshotIndex + "_나누리", "캐릭터": "나누리", "상태": "리뷰완료" });
+}
+for (snapshotIndex = 0; snapshotIndex < 12; snapshotIndex += 1) {
+  snapshot.push({ key: "paid_" + snapshotIndex + "_박진영", "캐릭터": "박진영", "상태": "완료" });
+}
+snapshot.push({ key: "sel_강도윤", "캐릭터": "강도윤", "상태": "승인" });
+snapshot.push({ key: "no_강도윤", "캐릭터": "강도윤", "상태": "반려" });
+var snapshotReviewing = snapshot.filter(function (item) { return facts.listBucket(item) === "검수중"; });
+var snapshotDone = facts.uniqueDoneRows(snapshot);
+var snapshotWaiting = snapshotDone.filter(function (item) { return facts.payoutKind(item) === "대기"; });
+var snapshotPaid = snapshotDone.filter(function (item) { return facts.payoutKind(item) === "완료"; });
+check("snapshot reviewing stays 5", snapshotReviewing.length === 5);
+check("snapshot done is waiting plus paid", snapshotDone.length === 14);
+check("snapshot payout waiting 2", snapshotWaiting.length === 2);
+check("snapshot payout paid 12", snapshotPaid.length === 12);
+check("snapshot selected stays selected", facts.listBucket(snapshot[snapshot.length - 2]) === "선정");
 var plannedBefore = facts.reviewCheckDate({ "메모": stylecMemo, "상태확인일": "2026-12-07" }, "2026-12-08");
 check("planned date before phrase", plannedBefore.kind === "예정" && plannedBefore.iso === "2026-12-24");
 var plannedAfter = facts.reviewCheckDate({ "메모": "승인 예정 12/24", "상태확인일": "2026-12-07" }, "2026-12-08");

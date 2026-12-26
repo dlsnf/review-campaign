@@ -40,7 +40,7 @@ function review_skeletons($count) {
   <meta name="theme-color" content="#07070f">
   <title>리뷰체험단</title>
   <link rel="icon" href="img/favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
   <a class="skip" href="#candidates">후보로 건너뛰기</a>
@@ -98,19 +98,26 @@ function review_skeletons($count) {
   <main class="wrap">
     <div id="banner" class="banner" role="status" hidden></div>
     <section class="panel" aria-labelledby="candidateHeading">
-      <div class="section-head head-row">
-        <h2 id="candidateHeading">후보</h2>
-        <label class="sort-box">정렬
-          <select id="sortCampaign">
-            <option value="collected" selected>수집일 최신</option>
-            <option value="deadline">모집마감 임박</option>
-            <option value="picked">선정 최신</option>
-            <option value="submitted">제출일 최신</option>
-            <option value="planned">승인 예정 빠른순</option>
-            <option value="registered">등록 최신</option>
-            <option value="title">제목</option>
-          </select>
-        </label>
+      <div class="section-head">
+        <div class="head-row">
+          <h2 id="candidateHeading">후보</h2>
+          <label class="sort-box">정렬
+            <select id="sortCampaign">
+              <option value="collected" selected>수집일 최신</option>
+              <option value="deadline">모집마감 임박</option>
+              <option value="picked">선정 최신</option>
+              <option value="submitted">제출일 최신</option>
+              <option value="planned">승인 예정 빠른순</option>
+              <option value="registered">등록 최신</option>
+              <option value="title">제목</option>
+            </select>
+          </label>
+        </div>
+        <div class="tabs payout-tabs" id="payoutTabs" role="tablist" aria-label="지급" hidden>
+          <button type="button" class="tab is-on" role="tab" data-payout="" data-label="전체" aria-selected="true">전체</button>
+          <button type="button" class="tab" role="tab" data-payout="대기" data-label="지급 대기" aria-selected="false">지급 대기</button>
+          <button type="button" class="tab" role="tab" data-payout="완료" data-label="지급 완료" aria-selected="false">지급 완료</button>
+        </div>
       </div>
       <div id="candidates" class="cards" aria-busy="true"><?php echo review_skeletons(3); ?></div>
     </section>
@@ -130,7 +137,7 @@ function review_skeletons($count) {
     </section>
   </main>
   <script src="js/lock-scale.js"></script>
-  <script src="js/facts.js?v=4"></script>
-  <script src="js/app.js?v=15"></script>
+  <script src="js/facts.js?v=5"></script>
+  <script src="js/app.js?v=16"></script>
 </body>
 </html>
