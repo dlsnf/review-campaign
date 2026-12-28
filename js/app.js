@@ -1027,12 +1027,22 @@
     var frame = el("div", "photo");
     var image = document.createElement("img");
     image.alt = "";
-    image.loading = "lazy";
     image.decoding = "async";
+    // 목록은 이미 페이지로 나눠 그린다. lazy는 스크롤에 건너뛴 사진을 요청하지 않은 채 남긴다.
+    image.loading = "eager";
     image.referrerPolicy = "no-referrer";
-    image.addEventListener("error", function () { frame.remove(); });
-    image.src = url;
+    var retried = false;
+    image.addEventListener("error", function () {
+      if (!retried) {
+        retried = true;
+        image.referrerPolicy = "origin";
+        image.src = url;
+        return;
+      }
+      image.remove();
+    });
     frame.appendChild(image);
+    image.src = url;
     return frame;
   }
 
