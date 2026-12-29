@@ -127,9 +127,20 @@ h1, h2 { margin: 0; letter-spacing: -0.04em; }
 .meta-line { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; }
 .meta-line .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta-line .asof { flex: 0 0 auto; }
-.asof, .character-line { margin: 0; color: var(--muted); font-size: 13px; }
-.character-line { overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-.character-line::-webkit-scrollbar { display: none; }
+.asof, .character-line, .account-total { margin: 0; color: var(--muted); font-size: 13px; }
+.character-line, .account-total { overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+.character-line::-webkit-scrollbar, .account-total::-webkit-scrollbar { display: none; }
+.account-lines { display: grid; gap: 2px; }
+.account-line {
+  margin: 0;
+  overflow-x: auto;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.account-line::-webkit-scrollbar { display: none; }
 .pull-refresh {
   position: fixed;
   z-index: 40;

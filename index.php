@@ -40,7 +40,7 @@ function review_skeletons($count) {
   <meta name="theme-color" content="#07070f">
   <title>리뷰체험단</title>
   <link rel="icon" href="img/favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=11">
+  <link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
   <a class="skip" href="#candidates">후보로 건너뛰기</a>
@@ -66,6 +66,7 @@ function review_skeletons($count) {
         <span class="asof" id="asof">목록을 불러오는 중입니다.</span>
       </p>
       <p class="character-line" id="characterLine"></p>
+      <p class="account-total" id="accountLine" hidden></p>
       <div class="tabs" id="decisionTabs" role="tablist" aria-label="결정">
         <div class="tabbar-main">
           <button type="button" class="tab is-on" role="tab" data-decision="미결정" data-label="미결정" aria-selected="true" aria-controls="candidates">미결정 <span class="tab-spin" aria-hidden="true"></span></button>
@@ -141,7 +142,7 @@ function review_skeletons($count) {
     </section>
   </main>
   <script src="js/lock-scale.js"></script>
-  <script src="js/facts.js?v=10"></script>
-  <script src="js/app.js?v=22"></script>
+  <script src="js/facts.js?v=13"></script>
+  <script src="js/app.js?v=25"></script>
 </body>
 </html>

@@ -325,6 +325,58 @@ check("pair same hides mixed", facts.pairSameKeys([
 check("pair same hides buy", facts.pairSameKeys(decidedPair, true).length === 0);
 check("pair open hides decided", facts.pairKeys(decidedPair, false).length === 0);
 
+function planRow(key, name, decision) {
+  return { key: key, "캐릭터": name, "결정": decision };
+}
+function planGroup(id, members) {
+  return { id: id, members: members };
+}
+
+check("site does not plan accounts", typeof facts.accountPlan !== "function" && typeof facts.accountTotals !== "function");
+var acceptedRows = [
+  planGroup("note_juak", [planRow("note_juak_나누리", "나누리", "수락")]),
+  planGroup("note_galchi", [
+    planRow("note_galchi_강도윤", "강도윤", "수락"),
+    planRow("note_galchi_나누리", "나누리", "수락")
+  ]),
+  planGroup("revu_one", [
+    planRow("revu_one_나누리", "나누리", "수락"),
+    planRow("revu_one_지니박", "지니박", "수락"),
+    planRow("revu_one_스텔라", "스텔라", "수락")
+  ]),
+  planGroup("revu_two", [
+    planRow("revu_two_나누리", "나누리", "수락"),
+    planRow("revu_two_지니박", "지니박", "수락")
+  ])
+];
+check("accept rows are not an expected count", facts.quotedExpectedTotal(acceptedRows) === null);
+check("missing quote stays blank", facts.quotedExpectedLine(acceptedRows[0]) === "");
+var quotedSample = [
+  { id: "note_juak", members: acceptedRows[0].members, expectedAccounts: 3 },
+  { id: "note_galchi", members: acceptedRows[1].members, expectedAccounts: 5 },
+  { id: "revu_one", members: acceptedRows[2].members, expectedAccounts: 2 },
+  { id: "revu_two", members: acceptedRows[3].members, expectedAccounts: "2" }
+];
+var quotedAll = facts.quotedExpectedTotal(quotedSample);
+check("quoted total is the supplied 12", quotedAll && quotedAll.total === 12 && quotedAll.partial === false);
+check("complete total has no partial label", facts.quotedExpectedTotalLine(quotedAll) === "예상 신청 계정 12");
+check("quote line does not use row count", facts.quotedExpectedLine(quotedSample[2]) === "예상 신청 계정 2");
+check("quote leaves the accept decision", quotedSample[2].members[2]["결정"] === "수락");
+check("blank quote is not zero", facts.quotedExpected({ expectedAccounts: "" }) === null);
+var partialQuote = facts.quotedExpectedTotal([
+  { expectedAccounts: 3 },
+  { members: [planRow("x", "나누리", "수락")] }
+]);
+check("partial quote keeps the supplied number", partialQuote && partialQuote.total === 3 && partialQuote.partial === true);
+check("partial total names confirmed posts", facts.quotedExpectedTotalLine(partialQuote) === "예상 신청 계정 3 · 확인된 공고 기준");
+check("quote key joins platform and posting", facts.quoteKey("레뷰", "10") === "레뷰_10" && facts.quoteKey("체험인", "10") === "체험인_10");
+check("quote key rejects a bare posting id", facts.quoteKey("", "10") === "" && facts.quoteKey("레뷰", "") === "");
+check("posting id comes from the platform key", facts.postingId("레뷰_10_나누리", "레뷰", "나누리") === "10");
+check("posting id stays empty for another platform", facts.postingId("레뷰_10_나누리", "체험인", "나누리") === "");
+var sameNumber = { "10": 9, "레뷰_10": 2, "체험인_10": 4 };
+check("same posting number stays on its platform", facts.quotedFromMap(sameNumber, "레뷰", "10") === 2 && facts.quotedFromMap(sameNumber, "체험인", "10") === 4);
+check("bare posting id is not a quote", facts.quotedFromMap({ "10": 9 }, "레뷰", "10") === null);
+
 if (failed > 0) {
   console.log(failed + " failed");
   process.exit(1);

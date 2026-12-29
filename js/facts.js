@@ -601,6 +601,66 @@
     return isoStamp(record["상태확인일"]) || isoStamp(record["신청일시"]);
   }
 
+  function quoteKey(platform, postingId) {
+    var name = textOf(platform).replace(/^\s+|\s+$/g, "");
+    var id = textOf(postingId).replace(/^\s+|\s+$/g, "");
+    if (!name || !id) return "";
+    return name + "_" + id;
+  }
+
+  function postingId(key, platform, character) {
+    var name = textOf(platform).replace(/^\s+|\s+$/g, "");
+    var body = groupId(key, character);
+    var head = name + "_";
+    if (!name || body.length <= head.length || body.slice(0, head.length) !== head) return "";
+    return body.slice(head.length);
+  }
+
+  function quotedExpected(source) {
+    if (!source || typeof source !== "object") return null;
+    if (!Object.prototype.hasOwnProperty.call(source, "expectedAccounts")) return null;
+    var value = source.expectedAccounts;
+    if (typeof value === "string" && /^[0-9]+$/.test(value)) value = Number(value);
+    if (typeof value !== "number" || !isFinite(value) || value < 0 || Math.floor(value) !== value) return null;
+    return value;
+  }
+
+  function quotedFromMap(map, platform, postingIdValue) {
+    var key = quoteKey(platform, postingIdValue);
+    if (!key || !map || typeof map !== "object") return null;
+    if (!Object.prototype.hasOwnProperty.call(map, key)) return null;
+    return quotedExpected({ expectedAccounts: map[key] });
+  }
+
+  function quotedExpectedLine(source) {
+    var count = quotedExpected(source);
+    if (count === null) return "";
+    return "예상 신청 계정 " + count;
+  }
+
+  function quotedExpectedTotal(list) {
+    var total = 0;
+    var quoted = 0;
+    var known = 0;
+    (list || []).forEach(function (item) {
+      if (!item) return;
+      known += 1;
+      var count = quotedExpected(item);
+      if (count === null) return;
+      quoted += 1;
+      total += count;
+    });
+    if (!quoted) return null;
+    return { total: total, quoted: quoted, known: known, partial: quoted < known };
+  }
+
+  function quotedExpectedTotalLine(summary) {
+    if (!summary || summary.total === null || summary.total === undefined) return "";
+    var line = "예상 신청 계정 " + summary.total;
+    if (summary.partial) line += " · 확인된 공고 기준";
+    return line;
+  }
+
   return {
     isBotMemo: isBotMemo,
     photoFact: photoFact,
@@ -631,6 +691,13 @@
     reviewCheckDate: reviewCheckDate,
     checkedStamp: checkedStamp,
     registeredStamp: registeredStamp,
-    selectedStamp: selectedStamp
+    selectedStamp: selectedStamp,
+    quoteKey: quoteKey,
+    postingId: postingId,
+    quotedExpected: quotedExpected,
+    quotedFromMap: quotedFromMap,
+    quotedExpectedLine: quotedExpectedLine,
+    quotedExpectedTotal: quotedExpectedTotal,
+    quotedExpectedTotalLine: quotedExpectedTotalLine
   };
 });

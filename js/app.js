@@ -4,7 +4,7 @@
   var facts = window.ReviewFacts;
   var csrfNode = document.querySelector('meta[name="csrf-token"]');
   var csrf = csrfNode ? csrfNode.getAttribute("content") : "";
-  var state = { campaigns: [], applications: [], warnings: [], fetchedAt: "", appByKey: {} };
+  var state = { campaigns: [], applications: [], warnings: [], fetchedAt: "", appByKey: {}, expectedByGroup: {} };
   var groupsById = {};
   var busy = {};
   var batch = {};
@@ -687,6 +687,21 @@
     var campaigns = state.campaigns;
     document.getElementById("characterLine").textContent = facts.undecidedSummary(characterOrder, campaigns, showLateChecked());
     document.getElementById("asof").textContent = state.fetchedAt ? "기준 시각 " + state.fetchedAt : "";
+    var accountLine = document.getElementById("accountLine");
+    if (!accountLine) return;
+    var summary = typeof facts.quotedExpectedTotal === "function"
+      ? facts.quotedExpectedTotal(buildGroups(campaigns).map(quotedAccountSource))
+      : null;
+    var line = summary && typeof facts.quotedExpectedTotalLine === "function"
+      ? facts.quotedExpectedTotalLine(summary)
+      : "";
+    if (!line) {
+      accountLine.textContent = "";
+      accountLine.hidden = true;
+      return;
+    }
+    accountLine.hidden = false;
+    accountLine.textContent = line;
   }
 
   function characterRank(name) {
@@ -784,6 +799,12 @@
     group.link = link;
     group.announce = announce;
     group.platform = platform;
+    group.postingId = "";
+    members.forEach(function (row) {
+      if (group.postingId || typeof facts.postingId !== "function") return;
+      var id = facts.postingId(row.key, row["플랫폼"] || platform, row["캐릭터"]);
+      if (id) group.postingId = id;
+    });
     group.type = types.join(" · ");
     group.sortKey = facts.deadlineSortKey(deadline, past);
     var dup = false;
@@ -1439,6 +1460,42 @@
     return dock;
   }
 
+  function quotedAccountSource(group) {
+    if (!group) return null;
+    if (Object.prototype.hasOwnProperty.call(group, "expectedAccounts")) {
+      return { expectedAccounts: group.expectedAccounts };
+    }
+    var count = typeof facts.quotedFromMap === "function"
+      ? facts.quotedFromMap(state.expectedByGroup, group.platform, group.postingId)
+      : null;
+    if (count === null) return {};
+    return { expectedAccounts: count };
+  }
+
+  function accountBlock(group) {
+    if (typeof facts.quotedExpectedLine !== "function") return null;
+    var line = facts.quotedExpectedLine(quotedAccountSource(group));
+    if (!line) return null;
+    var box = el("div", "account-lines");
+    box.appendChild(el("p", "account-line", line));
+    return box;
+  }
+
+  function paintAccount(card, group) {
+    var next = accountBlock(group);
+    var lines = card.querySelector(".account-lines");
+    if (!next) {
+      if (lines) lines.remove();
+      return;
+    }
+    if (lines) lines.parentNode.replaceChild(next, lines);
+    else {
+      var status = card.querySelector(".status-lines");
+      if (status) status.parentNode.insertBefore(next, status);
+      else card.querySelector(".card-body").appendChild(next);
+    }
+  }
+
   function statusBlock(group) {
     var box = el("div", "status-lines");
     var grouped = genderBuckets(group);
@@ -1546,6 +1603,8 @@
       blob: group.blob
     });
     if (group.announce) addLine(body, "발표일", announceText(group.announce));
+    var accounts = accountBlock(group);
+    if (accounts) body.appendChild(accounts);
     body.appendChild(statusBlock(group));
     card.appendChild(body);
     return card;
@@ -1942,6 +2001,7 @@
       applyGenders(result.data.genders);
       state.campaigns = result.data.campaigns || [];
       state.applications = result.data.applications || [];
+      state.expectedByGroup = result.data.expectedByGroup && typeof result.data.expectedByGroup === "object" ? result.data.expectedByGroup : {};
       state.warnings = (result.data.warnings || []).slice();
       state.fetchedAt = result.data.fetchedAt || "";
       noteUnknownGenders();
@@ -1976,6 +2036,7 @@
       if (row["결정"] === "") open = true;
     });
     card.classList.toggle("is-late", open && group.past);
+    paintAccount(card, group);
     var lines = card.querySelector(".status-lines");
     var next = statusBlock(group);
     if (lines) lines.parentNode.replaceChild(next, lines);
