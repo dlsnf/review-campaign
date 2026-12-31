@@ -94,6 +94,59 @@ function sample_campaign($key, $deadline) {
         "결정" => "수락",
     );
 }
+// Synthetic copies of the two evidence formats from the 12/31 incident
+// (four recruitment groups x two members plus one other group).
+$undisclosed = array();
+for ($i = 0; $i < 8; $i++) {
+    $row = sample_campaign("confirmed-" . $i, "");
+    $row["수집일"] = "2026-12-31";
+    $row["발표일"] = "2027-01-06";
+    $row["신청조건"] = "공식 모집 중·신청 버튼 확인(12/31). 신청마감 미표시; 블로그 1건, 리뷰기한 발표+7일.";
+    $undisclosed[] = $row;
+}
+$row = sample_campaign("confirmed-other", "");
+$row["수집일"] = "2026-12-31";
+$row["신청조건"] = "공식 모집 화면 및 신청 버튼 확인(12/31); 마감 미표시, 선정 예상 1/4(확정 아님), 선정 후 10일 이내 블로그 리뷰.";
+$undisclosed[] = $row;
+check("nine officially undisclosed blank dates are not warnings", review_sheet_date_warnings($undisclosed, array(), "2026-12-31") === array());
+$cards = review_present_campaigns($undisclosed, "2026-12-31");
+$allNotice = count($cards) === 9;
+foreach ($cards as $card) {
+    $allNotice = $allNotice && $card["모집마감"] === "" && $card["모집마감일"] === "" && $card["모집마감상태"] === "마감 미공개" && !$card["임박"] && !$card["마감지남"] && $card["디데이"] === "";
+}
+check("undisclosed cards do not infer dates or closed status", $allNotice);
+$realTime = sample_campaign("real-time", "");
+$realTime["신청조건"] = "공식 실시간 모집·신청 버튼 확인(2026-12-31); 모집마감 미공개.";
+$realTimeCard = review_present_campaigns(array($realTime), "2027-01-01")[0];
+check("verified real-time recruitment label", $realTimeCard["모집마감상태"] === "실시간 모집" && $realTimeCard["모집마감일"] === "" && !$realTimeCard["마감지남"] && review_sheet_date_warnings(array($realTime), array(), "2027-01-01") === array());
+$canonical = sample_campaign("future-note", "");
+$canonical["신청조건"] = "기록: 공식 모집마감 미공개(2026-12-31); 신청 전 재확인.";
+check("canonical official note accepted", review_recruit_deadline_notice($canonical) === "마감 미공개");
+$canonical["신청조건"] = "공식 실시간 모집(2027-01-01); 신청 전 재확인.";
+check("canonical real-time accepted", review_recruit_deadline_notice($canonical) === "실시간 모집");
+$canonical["신청조건"] = "공식 모집마감 미공개(2026-02-31); 신청 전 재확인.";
+check("invalid canonical verification date rejected", review_recruit_deadline_notice($canonical) === "");
+$missing = sample_campaign("unknown", "");
+$missing["신청조건"] = "모집마감 미표시 추정, 확인 필요";
+$reviewOnly = sample_campaign("review-only", "");
+$reviewOnly["신청조건"] = "공식 모집 중·신청 버튼 확인(12/31). 리뷰 마감 미표시;";
+$invalid = $undisclosed[0];
+$invalid["key"] = "bad-format";
+$invalid["모집마감"] = "12/31";
+$impossible = $invalid;
+$impossible["key"] = "impossible";
+$impossible["모집마감"] = "2026-02-31";
+$future = $undisclosed[0];
+$future["key"] = "future";
+$future["모집마감"] = "2027-01-01";
+$past = $future;
+$past["key"] = "past";
+$past["모집마감"] = "2026-12-30";
+$cases = array($missing, $reviewOnly, $invalid, $impossible, $future, $past);
+check("unverified blanks and malformed nonblank dates still warn", warning_keys(review_sheet_date_warnings($cases, array(), "2026-12-31"), "캠페인 모집마감") === array("unknown", "review-only", "bad-format(12/31)", "impossible(12/31)"));
+$casesCards = review_present_campaigns($cases, "2026-12-31");
+check("year transition stays a real date", $casesCards[4]["모집마감일"] === "2027-01-01" && $casesCards[4]["모집마감상태"] === "" && $casesCards[4]["디데이"] === "D-1" && !$casesCards[4]["마감지남"]);
+check("past date unchanged despite old note", $casesCards[5]["모집마감일"] === "2026-12-30" && $casesCards[5]["모집마감상태"] === "" && $casesCards[5]["마감지남"]);
 $alwaysWarn = review_sheet_date_warnings(array(
     array("key" => "always-open", "결정" => "수락", "모집마감" => " 상시 "),
 ), array(), "2026-12-10");

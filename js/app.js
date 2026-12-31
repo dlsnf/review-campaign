@@ -736,6 +736,7 @@
     var past = false;
     var sawEnded = false;
     var sawAlways = false;
+    var deadlineNotice = "";
     var collected = "";
     var photoUrl = "";
     var link = "";
@@ -764,6 +765,10 @@
       }
       if (!iso && word === "종료") sawEnded = true;
       if (!iso && word === "상시") sawAlways = true;
+      var notice = row["모집마감상태"] || "";
+      if (!iso && !word && (notice === "실시간 모집" || notice === "마감 미공개")) {
+        if (!deadlineNotice || notice === "실시간 모집") deadlineNotice = notice;
+      }
       if (!iso && !word && !deadline && !deadlineRaw && row["모집마감"]) deadlineRaw = row["모집마감"];
       if ((row["수집일순"] || "") > collected) collected = row["수집일순"] || "";
       if (!photoUrl && row["대표사진"]) photoUrl = row["대표사진"];
@@ -792,6 +797,7 @@
     }
     group.deadline = deadline;
     group.deadlineRaw = deadlineRaw;
+    group.deadlineNotice = !deadline && !deadlineRaw ? deadlineNotice : "";
     group.dday = dday;
     group.past = past;
     group.collected = collected;
@@ -1007,7 +1013,7 @@
     if (!label && group.deadlineRaw && String(group.deadlineRaw).trim() && !group.deadline) {
       return "마감 " + String(group.deadlineRaw).trim();
     }
-    if (!label) return "마감일 모름";
+    if (!label) return group.deadlineNotice || "마감일 모름";
     return "마감 " + label + (group.dday ? " (" + group.dday + ")" : "");
   }
 

@@ -139,6 +139,29 @@ function review_mark_duplicates(&$rows) {
     }
 }
 
+// A missing recruitment deadline is only intentional when the collection note
+// explicitly records official recruitment/eligibility evidence. Never infer
+// it from the collection date, announcement date, or review submission date.
+function review_recruit_deadline_notice($row) {
+    $raw = isset($row["모집마감"]) ? trim((string) $row["모집마감"]) : "";
+    if ($raw !== "") return "";
+    $note = isset($row["신청조건"]) ? trim((string) $row["신청조건"]) : "";
+    // Preferred collection note for future rows: "공식 모집마감 미공개(YYYY-MM-DD)"
+    // or "공식 실시간 모집(YYYY-MM-DD)". The date is the verification date,
+    // not a deadline. Keep the separate recruitment deadline cell blank.
+    if (preg_match('/(?:^|[;\n])\s*(?:기록:\s*)?공식\s*(모집\s*(?:신청\s*)?마감(?:일)?\s*(?:미표시|미공개|미기재)|실시간\s*모집)\s*\((\d{4}-\d{2}-\d{2})\)(?=\s*[;,.·]|\s*$)/u', $note, $explicit)
+        && review_parse_kst_date($explicit[2]) !== null) {
+        return strpos($explicit[1], "실시간") !== false ? "실시간 모집" : "마감 미공개";
+    }
+    // Keep evidence scoped to the official recruitment check and its date.
+    // A separate review deadline, an unanswered question, or arbitrary
+    // missing text is not evidence of a non-disclosed recruitment deadline.
+    if (!preg_match('/(?:^|[;\n])\s*(?:기록:\s*)?공식\s*(?:모집\s*중|모집\s*화면|실시간\s*모집)\s*(?:·|및|,)?\s*신청\s*버튼\s*확인\s*\((?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})\)(?=\s*[.;,]|$)/u', $note, $matched, PREG_OFFSET_CAPTURE)) return "";
+    $after = substr($note, $matched[0][1] + strlen($matched[0][0]));
+    if (!preg_match('/^\s*[.;,]\s*(?:(?:모집|신청)\s*)?마감(?:일)?\s*(?:미표시|미공개|미기재)(?=\s*[;,.·]|$)/u', $after)) return "";
+    return strpos($matched[0][0], "실시간") !== false ? "실시간 모집" : "마감 미공개";
+}
+
 function review_present_campaigns($rows, $today) {
     review_mark_duplicates($rows);
     $out = array();
@@ -156,6 +179,7 @@ function review_present_campaigns($rows, $today) {
             "유형" => $row["유형"],
             "모집마감" => $word !== "" ? $word : $row["모집마감"],
             "모집마감일" => $deadline ? $deadline : "",
+            "모집마감상태" => review_recruit_deadline_notice($row),
             "디데이" => review_dday_label($deadline, $today),
             "마감지남" => $past,
             "임박" => $deadline ? review_is_imminent($deadline, $today) : false,
@@ -272,7 +296,7 @@ function review_sheet_date_warnings($campaigns, $applications, $today = "") {
         $raw = isset($row["모집마감"]) ? $row["모집마감"] : "";
         $collected = isset($row["수집일"]) ? $row["수집일"] : "";
         if (trim((string) $raw) === "") {
-            if (review_collected_is_old($collected, $today)) continue;
+            if (review_recruit_deadline_notice($row) !== "" || review_collected_is_old($collected, $today)) continue;
         } elseif (review_recruit_word($raw) !== "" || review_parse_kst_date($raw) !== null) {
             continue;
         }
