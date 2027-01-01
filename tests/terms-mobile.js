@@ -18,7 +18,8 @@ async function run() {
     const page = await browser.newPage({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     page.setDefaultTimeout(4500);
     page.on("pageerror", e => console.error(e));
-    let posted;
+    let posted, writes = 0, prompts = 0;
+    page.on("dialog", dialog => { prompts++; return dialog.dismiss(); });
     await page.route("**/*", route => {
       const url = new URL(route.request().url());
       if (url.origin !== "https://fixture.invalid") return route.abort();
@@ -29,6 +30,7 @@ async function run() {
       }
       if (file === "api/campaigns.php") return route.fulfill({json: {ok:true, campaigns:rows, genders:{테스트남:"남", 테스트여:"여"}}});
       if (file === "api/decision.php") {
+        writes++;
         posted = route.request().postDataJSON();
         const records = rows.filter(r => (posted.keys || [posted.key]).includes(r.key)).map(r =>
           ({key:r.key, decision:"수락", at:"fixture", offer:r.제공내용, condition:r.신청조건}));
@@ -71,9 +73,38 @@ async function run() {
     await sections.first().waitFor();
     assert.equal(await sections.first().locator(".previous-terms, .note").count(), 0);
     assert.equal(await sections.nth(1).locator(".previous-terms").count(), 1);
-    console.log("OK 390px full H/I, single, pair, unknown legacy and isolated difference");
+    const changed = sections.nth(1);
+    assert.match(await changed.innerText(), /중요 표현 \(현재\)/);
+    async function compare(offer, condition, expected) {
+      rows[1].제공내용 = offer;
+      rows[1].신청조건 = condition;
+      await visit();
+      await changed.waitFor();
+      assert.equal(await sections.first().locator(".terms-review").count(), 0);
+      assert.equal(await changed.locator(".previous-terms").count(), expected ? 1 : 0);
+      if (expected) {
+        assert.equal(await changed.locator(".terms-review").innerText(), "조건 변경 검토 필요");
+        assert.match(await changed.innerText(), expected);
+      } else assert.equal(await changed.locator(".note").count(), 0);
+    }
+    await compare("교통비 별도", "", /중요 표현 \(수락 당시\)/);
+    await compare("교통비 별도", short.replace(/\n/g, " \t") + "\n", null);
+    await compare("교통비 별도", short, null);
+    rows[1].acceptedTerms = {at:"fixture", offer:"차량 지원", condition:"파손 시 본인 처리"};
+    await compare("차량 지원", "깨지면 직접 해결", /신청 조건 변경 · 담당자 검토/);
+    await compare("", "파손 시 본인 처리", /제공 내용 변경 · 담당자 검토/);
+    await compare("차량 지원", "파손 시 본인 처리\n현장 정산", /신청 조건 변경 · 담당자 검토/);
+    assert.equal(writes, 2);
+    assert.equal(prompts, 0);
+    console.log("OK 390px H/I, single, pair, legacy, isolated addition/deletion/rewrite, whitespace, no re-consent");
   } finally { await browser.close(); }
 }
+const snapshot = {offer:"① 체험", condition:"② 안내"};
+assert.equal(facts.termsReview(null, "", ""), null);
+assert.equal(facts.termsReview({offer:""}, "", ""), null);
+assert.deepEqual(facts.termsReview(snapshot, "①체험".normalize("NFD"), "② 안내"), []);
+assert.equal(facts.termsReview(snapshot, "② 체험", "① 안내").length, 2);
+assert.equal(facts.termsReview(snapshot, "① 체험", "② 안내\n② 안내").length, 1);
 assert.deepEqual(facts.changedTerms("① 사진 5장\n공지", "② 사진 5장\n새 공지"), []);
 for (const term of ["배송비 3천원", "배상 책임", "초상권", "개인정보", "촬영 필수"]) {
   assert.deepEqual(facts.changedTerms("", term), [term]);

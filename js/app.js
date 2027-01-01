@@ -1114,17 +1114,23 @@
     addImportant(section, "guide", "신청 조건", condition || "미기재", chips);
     if (row["결정"] === "수락") {
       var saved = row.acceptedTerms;
-      if (!saved) section.appendChild(el("p", "note", "수락 당시 조건 미확인"));
-      else {
-        var changes = facts.changedTerms(saved.offer, offer).concat(facts.changedTerms(saved.condition, condition));
-        if (changes.length) {
-          addImportant(section, "note", "수락 후 변경 확인 필요", changes.join("\n"), []);
-          var previous = el("details", "previous-terms");
-          previous.appendChild(el("summary", "", "수락 당시 조건 보기 · " + saved.at));
-          addImportant(previous, "offer", "당시 제공 내용", saved.offer || "미기재", []);
-          addImportant(previous, "guide", "당시 신청 조건", saved.condition || "미기재", []);
-          section.appendChild(previous);
-        }
+      var changes = facts.termsReview(saved, offer, condition);
+      if (!changes) section.appendChild(el("p", "note", "수락 당시 조건 미확인"));
+      else if (changes.length) {
+        section.appendChild(el("strong", "note terms-review", "조건 변경 검토 필요"));
+        changes.forEach(function (change) {
+          if (!change.previous.length && !change.current.length) {
+            section.appendChild(el("p", "detail", change.label + " 변경 · 담당자 검토"));
+            return;
+          }
+          if (change.previous.length) addImportant(section, "note", change.label + " · 중요 표현 (수락 당시)", change.previous.join("\n"), []);
+          if (change.current.length) addImportant(section, "note", change.label + " · 중요 표현 (현재)", change.current.join("\n"), []);
+        });
+        var previous = el("details", "previous-terms");
+        previous.appendChild(el("summary", "", "수락 당시 조건 보기 · " + saved.at));
+        addImportant(previous, "offer", "당시 제공 내용", saved.offer || "미기재", []);
+        addImportant(previous, "guide", "당시 신청 조건", saved.condition || "미기재", []);
+        section.appendChild(previous);
       }
     }
     parent.appendChild(section);
