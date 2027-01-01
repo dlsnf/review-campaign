@@ -110,11 +110,21 @@
       if (kind === "none" && !none) none = text;
     });
     if (!real.length) return none;
-    var best = "";
-    real.forEach(function (text) {
-      if (text.length > best.length) best = text;
+    return real.filter(function (text, i) { return real.indexOf(text) === i; }).join("\n");
+  }
+
+  // Compare new clauses only. These are review hints, never an automatic decision.
+  function changedTerms(before, after) {
+    var material = /비용|부담|추가요금|배송비|택배비|교통비|추가금|결제|구매|환급|페이백|보증금|유료|자비|[0-9]원|책임|배상|위약|패널티|페널티|벌금|반납|반환|회수|손해|저작권|초상권|사용권|소유권|권리|활용|재사용|2차사용|양도|영구|개인정보|제3자|신상정보|본인인증|얼굴공개|이름|실명|주소|전화번호|연락처|계좌|신분증|주민번호|제공동의|필수|의무|반드시|금지|불가|해야|이상|최소|제출|방문|동의|유지기간|사진\d|영상\d|글자수|\d자/;
+    function clauses(value) {
+      return textOf(value).split(/[\n;|·]|(?=[①-⑨])/).map(function (v) { return v.trim(); }).filter(Boolean);
+    }
+    function normalized(v) { return v.replace(/[①-⑨\s]/g, ""); }
+    var old = new Set(clauses(before).map(normalized));
+    return clauses(after).filter(function (v) {
+      var key = normalized(v);
+      return !old.has(key) && material.test(key);
     });
-    return best;
   }
 
   function writingKind(value) {
@@ -670,6 +680,7 @@
     memoFactChips: memoFactChips,
     classifyCondition: classifyCondition,
     pickGuide: pickGuide,
+    changedTerms: changedTerms,
     writingKind: writingKind,
     groupId: groupId,
     buyRequired: buyRequired,

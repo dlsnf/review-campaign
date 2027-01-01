@@ -323,7 +323,7 @@
     pairDialog = null;
   }
 
-  function noticePairFailure() {
+  function noticePairFailure(message) {
     if (pairDialog) return;
     var back = el("div", "modal-back");
     var card = el("div", "modal");
@@ -333,7 +333,7 @@
     var title = el("h2", "", "저장을 확인하지 못했습니다");
     title.id = "pairFailTitle";
     card.appendChild(title);
-    card.appendChild(el("p", "", "새로고침 후 다시 시도해 주세요."));
+    card.appendChild(el("p", "", message || "새로고침 후 다시 시도해 주세요."));
     var button = el("button", "btn btn-primary", "확인");
     button.type = "button";
     button.addEventListener("click", closePairDialog);
@@ -726,10 +726,7 @@
     group.members = members;
     var titles = [];
     var offers = [];
-    var guides = [];
     var conditions = [];
-    var memos = [];
-    var memoSeen = {};
     var deadline = "";
     var deadlineRaw = "";
     var dday = "";
@@ -749,12 +746,6 @@
       if (row["제공내용"]) offers.push(row["제공내용"]);
       var raw = String(row["신청조건"] || "").trim();
       if (raw) conditions.push(raw);
-      var kind = facts.classifyCondition(raw);
-      if (kind === "guide") guides.push(raw);
-      else if (kind === "memo" && !memoSeen[raw]) {
-        memoSeen[raw] = true;
-        memos.push(raw);
-      }
       var iso = row["모집마감일"] || "";
       var word = recruitWord(row["모집마감"]);
       if (iso && (!deadline || iso < deadline)) {
@@ -781,10 +772,6 @@
       }
     });
     group.title = longest(titles);
-    group.offer = longest(offers);
-    group.guide = facts.pickGuide(conditions);
-    group.memos = memos;
-    group.blob = titles.concat(offers, guides).join("\n");
     group.kind = facts.writingKind(titles.concat(offers, conditions, types).join("\n"));
     if (!deadline && sawEnded) {
       deadlineRaw = "종료";
@@ -1109,77 +1096,55 @@
       block.appendChild(row);
     }
     if (!value) return parent.appendChild(block);
-    var text = el("p", "detail clamp");
+    var text = el("p", "detail");
     text.textContent = value;
     block.appendChild(text);
-    if (value.length > 120) {
-      var button = el("button", "more", "더 보기");
-      button.type = "button";
-      button.addEventListener("click", function () {
-        var closed = text.classList.toggle("clamp");
-        button.textContent = closed ? "더 보기" : "접기";
-      });
-      block.appendChild(button);
-    }
     parent.appendChild(block);
   }
 
-  function addMemo(parent, memo) {
-    var line = el("p", "memo clamp");
-    line.appendChild(el("strong", "", "메모 "));
-    line.appendChild(document.createTextNode(memo));
-    parent.appendChild(line);
-    if (memo.length > 80) {
-      var button = el("button", "more", "더 보기");
-      button.type = "button";
-      button.addEventListener("click", function () {
-        var closed = line.classList.toggle("clamp");
-        button.textContent = closed ? "더 보기" : "접기";
-      });
-      parent.appendChild(button);
+  function addRowTerms(parent, row) {
+    var offer = row["제공내용"] || "";
+    var condition = row["신청조건"] || "";
+    var section = el("section", "row-terms");
+    var name = row["캐릭터"] || row.key;
+    section.appendChild(el("strong", "", [genderOf(name), name].filter(Boolean).join(" · ")));
+    addImportant(section, "offer", "제공 내용", offer || "미기재", []);
+    var chips = facts.classifyCondition(condition) === "memo"
+      ? facts.memoFactChips(condition) : facts.guideChips([row["제목"], offer, condition].join("\n"));
+    addImportant(section, "guide", "신청 조건", condition || "미기재", chips);
+    if (row["결정"] === "수락") {
+      var saved = row.acceptedTerms;
+      if (!saved) section.appendChild(el("p", "note", "수락 당시 조건 미확인"));
+      else {
+        var changes = facts.changedTerms(saved.offer, offer).concat(facts.changedTerms(saved.condition, condition));
+        if (changes.length) {
+          addImportant(section, "note", "수락 후 변경 확인 필요", changes.join("\n"), []);
+          var previous = el("details", "previous-terms");
+          previous.appendChild(el("summary", "", "수락 당시 조건 보기 · " + saved.at));
+          addImportant(previous, "offer", "당시 제공 내용", saved.offer || "미기재", []);
+          addImportant(previous, "guide", "당시 신청 조건", saved.condition || "미기재", []);
+          section.appendChild(previous);
+        }
+      }
     }
+    parent.appendChild(section);
   }
 
-  function factChips(view) {
-    var chips = facts.guideChips(view.blob);
-    var seen = {};
-    chips.forEach(function (chip) { seen[chip] = true; });
-    (view.memos || []).forEach(function (memo) {
-      facts.memoFactChips(memo).forEach(function (chip) {
-        if (seen[chip]) return;
-        seen[chip] = true;
-        chips.push(chip);
-      });
-    });
-    return chips;
-  }
-
-  function addGuideView(parent, view) {
-    var chips = factChips(view);
-    var guideText = view.guide || "";
-    if (!guideText && !chips.length) guideText = "가이드 미수집";
-    if (view.offer) addImportant(parent, "offer", "제공", view.offer, []);
-    addImportant(parent, "guide", "작성 가이드", guideText, chips);
-    view.memos.forEach(function (memo) { addMemo(parent, memo); });
+  function groupTerms(group) {
+    var container = el("div", "group-terms");
+    group.members.forEach(function (row) { addRowTerms(container, row); });
+    return container;
   }
 
   function addOfferAndGuide(parent, row) {
     var fieldsRow = campaignFields(row);
     var raw = String(fieldsRow["신청조건"] || "").trim();
-    var kind = facts.classifyCondition(raw);
-    var guide = kind === "guide" || kind === "none" ? raw : "";
-    var memos = kind === "memo" && raw ? [raw] : [];
     var offer = fieldsRow["제공내용"] || "";
     var title = fieldsRow["제목"] || row["제목"] || "";
     var typeName = fieldsRow["유형"] || row["유형"] || "";
     var written = kindNode(facts.writingKind([title, offer, raw, typeName, row["메모"] || ""].join("\n")));
     if (written) parent.appendChild(written);
-    addGuideView(parent, {
-      offer: offer,
-      guide: guide,
-      memos: memos,
-      blob: [title, offer, kind === "guide" ? guide : ""].join("\n")
-    });
+    addRowTerms(parent, fieldsRow);
   }
 
   function kindNode(label) {
@@ -1601,13 +1566,8 @@
     var written = kindNode(group.kind);
     if (written) body.appendChild(written);
     addTitle(body, group.platform, group.title);
+    body.appendChild(groupTerms(group));
     body.appendChild(decisionDock(group));
-    addGuideView(body, {
-      offer: group.offer,
-      guide: group.guide,
-      memos: group.memos,
-      blob: group.blob
-    });
     if (group.announce) addLine(body, "발표일", announceText(group.announce));
     var accounts = accountBlock(group);
     if (accounts) body.appendChild(accounts);
@@ -2047,6 +2007,8 @@
     var next = statusBlock(group);
     if (lines) lines.parentNode.replaceChild(next, lines);
     else card.querySelector(".card-body").appendChild(next);
+    var terms = card.querySelector(".group-terms");
+    if (terms) terms.parentNode.replaceChild(groupTerms(group), terms);
     var dock = card.querySelector(".decision-dock");
     if (dock) dock.parentNode.replaceChild(decisionDock(group), dock);
     else card.querySelector(".card-body").appendChild(decisionDock(group));
@@ -2195,7 +2157,12 @@
     });
   }
 
-  function writeDecisions(keys, decision) {
+  function writeDecisions(keys, decision, records) {
+    var rows = campaignMap();
+    keys.forEach(function (key) { if (rows[key]) rows[key].acceptedTerms = null; });
+    (records || []).forEach(function (record) {
+      if (rows[record.key] && record.decision === "수락") rows[record.key].acceptedTerms = record;
+    });
     facts.assignDecision(state.campaigns, keys, decision);
     facts.assignDecision(state.applications, keys, decision);
   }
@@ -2249,6 +2216,13 @@
   }
 
   function postDecision(body) {
+    if (body.decision === "수락") {
+      var rows = campaignMap();
+      body.versions = Object.create(null);
+      (body.keys || [body.key]).forEach(function (key) {
+        body.versions[key] = rows[key] && rows[key].termsVersion;
+      });
+    }
     return fetch("api/decision.php", {
       method: "POST",
       credentials: "same-origin",
@@ -2303,10 +2277,10 @@
       if (!result.ok || !pairSaved(keys, decision, result.data)) {
         restoreDecisions(snap);
         finishPair();
-        noticePairFailure();
+        noticePairFailure(result.data && result.data.error);
         return;
       }
-      writeDecisions(keys, decision);
+      writeDecisions(keys, decision, result.data.records);
       rememberDecision(keys, decision);
       finishPair();
     }).catch(function () {
@@ -2342,7 +2316,7 @@
         }
         return;
       }
-      writeDecisions(keys, decision);
+      writeDecisions(keys, decision, result.data.records);
       held[key] = decision === "거절" ? decisionTab : true;
       endFlight(keys, token);
       settleCard(key);

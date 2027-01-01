@@ -6,6 +6,7 @@ if (isset($_SERVER["SCRIPT_FILENAME"]) && realpath((string) $_SERVER["SCRIPT_FIL
 }
 
 require_once __DIR__ . "/auth.php";
+require_once __DIR__ . "/terms.php";
 
 function review_cache_file($name) {
     return review_state_dir() . DIRECTORY_SEPARATOR . $name;
@@ -340,6 +341,7 @@ function review_read_all($refresh) {
         if (is_array($saved) && isset($saved["at"], $saved["payload"]) && (int) $saved["at"] > time() - 45 && is_array($saved["payload"])) {
             $cached = $saved["payload"];
             $cached["genders"] = review_character_gender();
+            review_terms_attach($cached["campaigns"], review_terms_latest(review_terms_path($config["sheet"])));
             return $cached;
         }
     }
@@ -377,6 +379,7 @@ function review_read_all($refresh) {
         "applications" => $applicationRows,
     );
     review_write_cache_json($cache, array("at" => time(), "payload" => $payload));
+    review_terms_attach($payload["campaigns"], review_terms_latest(review_terms_path($config["sheet"])));
     return $payload;
 }
 
@@ -412,7 +415,29 @@ function review_pair_batch_read($config, $targets) {
     return $out;
 }
 
-function review_update_pair_decision($keys, $decision) {
+function review_save_targets($config, $token, $values, $targets, $decision, $versions) {
+    try {
+        $records = review_terms_prepare($values, $targets, $decision, $versions);
+        return review_terms_commit(review_terms_path($config["sheet"]), $records, function () use ($config, $token, $targets, $decision) {
+            $write = function ($rows, $value) use ($config, $token) {
+                review_pair_batch_write($config, $token, $rows, $value);
+            };
+            $read = function ($rows) use ($config) {
+                return review_pair_batch_read($config, $rows);
+            };
+            if (count($targets) > 1) {
+                review_pair_commit($targets, $decision, $write, $read);
+            } else {
+                $write($targets, $decision);
+                if ($read($targets) !== array($decision)) review_terms_error();
+            }
+        });
+    } finally {
+        review_clear_sheet_cache();
+    }
+}
+
+function review_update_pair_decision($keys, $decision, $versions) {
     $keys = review_pair_key_list($keys);
     if (!review_valid_decision($decision)) {
         throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
@@ -421,34 +446,24 @@ function review_update_pair_decision($keys, $decision) {
     $lockPath = review_cache_file("decision.lock");
     $lock = @fopen($lockPath, "c");
     if (!$lock) throw new ReviewUserException("지금은 결정을 저장하지 못했습니다.", 503);
-    flock($lock, LOCK_EX);
+    if (!flock($lock, LOCK_EX)) review_terms_error();
     try {
         $token = review_sheets_token($config);
         $url = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values/" . rawurlencode("'캠페인'!A:M") . "?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING";
         $current = review_google_json("GET", $url, array("Authorization: Bearer " . $token), "");
         $values = isset($current["values"]) && is_array($current["values"]) ? $current["values"] : array();
         $targets = review_pair_targets($values, $keys, $decision);
-        try {
-            review_pair_commit($targets, $decision, function ($rows, $value) use ($config, $token) {
-                review_pair_batch_write($config, $token, $rows, $value);
-            }, function ($rows) use ($config) {
-                return review_pair_batch_read($config, $rows);
-            });
-        } catch (Exception $error) {
-            review_clear_sheet_cache();
-            throw $error;
-        }
-        review_clear_sheet_cache();
+        $records = review_save_targets($config, $token, $values, $targets, $decision, $versions);
         $saved = array();
         foreach ($targets as $target) $saved[] = $target["key"];
-        return array("ok" => true, "keys" => $saved, "decision" => $decision);
+        return array("ok" => true, "keys" => $saved, "decision" => $decision, "records" => $records);
     } finally {
         flock($lock, LOCK_UN);
         fclose($lock);
     }
 }
 
-function review_update_decision($key, $decision) {
+function review_update_decision($key, $decision, $versions) {
     if (!is_string($key) || $key === "" || strlen($key) > 300 || preg_match('/[\x00-\x1F]/', $key)) {
         throw new ReviewUserException("key가 올바르지 않습니다.", 400);
     }
@@ -459,7 +474,7 @@ function review_update_decision($key, $decision) {
     $lockPath = review_cache_file("decision.lock");
     $lock = @fopen($lockPath, "c");
     if (!$lock) throw new ReviewUserException("지금은 결정을 저장하지 못했습니다.", 503);
-    flock($lock, LOCK_EX);
+    if (!flock($lock, LOCK_EX)) review_terms_error();
     try {
         $token = review_sheets_token($config);
         $url = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values/" . rawurlencode("'캠페인'!A:M") . "?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING";
@@ -475,14 +490,9 @@ function review_update_decision($key, $decision) {
         }
         if (count($matches) === 0) throw new ReviewUserException("해당 key의 캠페인을 찾을 수 없습니다.", 404);
         if (count($matches) > 1) throw new ReviewUserException("같은 key가 여러 행에 있어 쓰지 않았습니다.", 409);
-        $range = "'캠페인'!M" . $matches[0];
-        $write = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values/" . rawurlencode($range) . "?valueInputOption=USER_ENTERED";
-        review_google_json("PUT", $write, array(
-            "Authorization: Bearer " . $token,
-            "Content-Type: application/json",
-        ), json_encode(array("range" => $range, "majorDimension" => "ROWS", "values" => array(array($decision)))));
-        review_clear_sheet_cache();
-        return array("ok" => true, "key" => $key, "decision" => $decision);
+        $targets = array(array("row" => $matches[0], "key" => $key));
+        $records = review_save_targets($config, $token, $values, $targets, $decision, $versions);
+        return array("ok" => true, "key" => $key, "decision" => $decision, "records" => $records);
     } finally {
         flock($lock, LOCK_UN);
         fclose($lock);

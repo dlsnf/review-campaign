@@ -19,7 +19,7 @@ try {
         review_json(429, array("ok" => false, "error" => "결정이 너무 빨라 잠시 막혀 있습니다. 1분 뒤에 다시 누르세요."));
     }
     $raw = file_get_contents("php://input");
-    if ($raw === false || strlen($raw) > 4096) {
+    if ($raw === false || strlen($raw) > 8192) {
         review_json(400, array("ok" => false, "error" => "요청이 올바르지 않습니다."));
     }
     $data = json_decode($raw, true);
@@ -34,9 +34,10 @@ try {
     if ($single && (!is_string($data["key"]) || array_key_exists("keys", $data))) {
         review_json(400, array("ok" => false, "error" => "결정 값이 올바르지 않습니다."));
     }
+    $versions = isset($data["versions"]) ? $data["versions"] : array();
     review_release_session();
-    if ($pair) review_json(200, review_update_pair_decision($data["keys"], $data["decision"]));
-    review_json(200, review_update_decision($data["key"], $data["decision"]));
+    if ($pair) review_json(200, review_update_pair_decision($data["keys"], $data["decision"], $versions));
+    review_json(200, review_update_decision($data["key"], $data["decision"], $versions));
 } catch (ReviewConfigException $error) {
     review_show_config_error($error);
 } catch (ReviewUserException $error) {
