@@ -164,6 +164,7 @@ function review_recruit_deadline_notice($row) {
 
 function review_present_campaigns($rows, $today) {
     review_mark_duplicates($rows);
+    $rows = review_annotate_campaign_missions($rows);
     $out = array();
     foreach ($rows as $row) {
         $word = review_recruit_word($row["모집마감"]);
@@ -186,6 +187,7 @@ function review_present_campaigns($rows, $today) {
             "발표일" => $row["발표일"],
             "제공내용" => $row["제공내용"],
             "신청조건" => $row["신청조건"],
+            "reviewMission" => $row["reviewMission"],
             "대표사진" => review_safe_url($row["대표사진"], true),
             "링크" => review_safe_url($row["링크"], false),
             "수집일" => $row["수집일"],
@@ -340,6 +342,9 @@ function review_read_all($refresh) {
         if (is_array($saved) && isset($saved["at"], $saved["payload"]) && (int) $saved["at"] > time() - 45 && is_array($saved["payload"])) {
             $cached = $saved["payload"];
             $cached["genders"] = review_character_gender();
+            // Reclassify even pre-deployment cached campaigns; no stale UI
+            // eligibility may survive a classifier update.
+            $cached["campaigns"] = review_annotate_campaign_missions($cached["campaigns"]);
             return $cached;
         }
     }
@@ -468,14 +473,8 @@ function review_update_decision($key, $decision) {
         if (count($values) === 0 || !review_headers_match($values[0], review_campaign_headers())) {
             throw new ReviewUserException("시트 헤더가 명세와 다릅니다.", 500);
         }
-        $matches = array();
-        $count = count($values);
-        for ($i = 1; $i < $count; $i++) {
-            if (review_cell($values[$i], 0) === $key) $matches[] = $i + 1;
-        }
-        if (count($matches) === 0) throw new ReviewUserException("해당 key의 캠페인을 찾을 수 없습니다.", 404);
-        if (count($matches) > 1) throw new ReviewUserException("같은 key가 여러 행에 있어 쓰지 않았습니다.", 409);
-        $range = "'캠페인'!M" . $matches[0];
+        $targetRow = review_single_target($values, $key, $decision);
+        $range = "'캠페인'!M" . $targetRow;
         $write = "https://sheets.googleapis.com/v4/spreadsheets/" . rawurlencode($config["sheet"]) . "/values/" . rawurlencode($range) . "?valueInputOption=USER_ENTERED";
         review_google_json("PUT", $write, array(
             "Authorization: Bearer " . $token,

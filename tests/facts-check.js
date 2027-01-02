@@ -80,12 +80,20 @@ check("real guide class", facts.classifyCondition("사진 15장 이상 · 1,000�
 check("pick real over none", facts.pickGuide(["가이드 없음(사이트 미기재)", "사진 15장 이상"]) === "사진 15장 이상");
 check("pick none over old", facts.pickGuide(["배송형, 블로그", "가이드 없음(사이트 미기재)"]) === "가이드 없음(사이트 미기재)");
 check("pick old is empty", facts.pickGuide(["배송형, 블로그", "구매평, 페이백"]) === "");
-check("kind blog", facts.writingKind("배송형, 블로그") === "블로그");
-check("kind buy", facts.writingKind("구매평, 페이백") === "구매평");
-check("kind both", facts.writingKind("숙박, 블로그 구매평") === "블로그 · 구매평");
-check("kind none", facts.writingKind("배송형") === "구분 없음");
-check("kind payback alone", facts.writingKind("페이백") === "구분 없음");
-check("kind store review", facts.writingKind("스토어 리뷰") === "구매평");
+check("server kind blog", facts.writingKind("blog") === "블로그");
+check("server kind buy", facts.writingKind("purchase") === "구매평");
+check("server kind both", facts.writingKind("mixed") === "블로그 · 구매평");
+check("unknown type visible", facts.writingKind("unknown") === "작성 유형 미확인");
+check("conflicting type visible", facts.writingKind("conflict") === "작성 유형 상충");
+check("raw words not trusted", facts.writingKind("블로그 구매평 필수 표시 없음") === "작성 유형 미확인");
+check("group accepts explicit server type", facts.groupMission([{reviewMission:"blog"},{reviewMission:"blog"}]) === "blog");
+check("missing server type blocks", facts.groupMission([{reviewMission:"blog"},{}]) === "unknown");
+check("conflicting server type blocks", facts.groupMission([{reviewMission:"blog"},{reviewMission:"purchase"}]) === "conflict");
+check("mandatory Doyun eligible", facts.missionAllowsCharacter("mixed","강도윤","남"));
+check("mandatory Jinny blocked", !facts.missionAllowsCharacter("mixed","지니박","남"));
+check("mandatory female blocked", !facts.missionAllowsCharacter("purchase","나누리","여"));
+check("ordinary female eligible", facts.missionAllowsCharacter("blog","나누리","여"));
+check("unknown blocked", !facts.missionAllowsCharacter("unknown","강도윤","남"));
 check("plus letters", facts.letterFact("1000자+") === "1000자 이상");
 check("plus photo tight", facts.photoFact("사진15+") === "사진 15+");
 check("bot caution is memo", facts.classifyCondition("주의: 사진15+,1000자+") === "memo");
@@ -289,9 +297,9 @@ check("pair hides decided side", facts.pairKeys([
   { key: "레뷰_10_강도윤", gender: "남", decision: "수락" },
   { key: "레뷰_10_나누리", gender: "여", decision: "" }
 ], false).length === 0);
-check("pair hides buy", facts.pairKeys(openPair, facts.buyRequired("구매평")).length === 0);
-check("pair hides blog and buy", facts.pairKeys(openPair, facts.buyRequired("블로그 · 구매평")).length === 0);
-check("pair keeps blog", facts.buyRequired("블로그") === false && facts.pairKeys(openPair, false).length === 2);
+check("pair hides buy", facts.pairKeys(openPair, facts.purchaseMission("purchase")).length === 0);
+check("pair hides blog and buy", facts.pairKeys(openPair, facts.purchaseMission("mixed")).length === 0);
+check("pair keeps blog", facts.purchaseMission("blog") === false && facts.pairKeys(openPair, false).length === 2);
 check("pair skips duplicate", facts.pairKeys([
   { key: "레뷰_10_강도윤", gender: "남", decision: "", duplicate: true },
   { key: "레뷰_10_나누리", gender: "여", decision: "" }

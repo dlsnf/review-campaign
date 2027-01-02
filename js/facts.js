@@ -117,14 +117,45 @@
     return best;
   }
 
-  function writingKind(value) {
-    var text = textOf(value);
-    var buy = /구매평|구매형|스토어리뷰|스토어\s*리뷰/.test(text);
-    var blog = /블로그/.test(text);
-    if (buy && blog) return "블로그 · 구매평";
-    if (blog) return "블로그";
-    if (buy) return "구매평";
-    return "구분 없음";
+  // The server classifies the actual official mission fields for the whole
+  // campaign, using the same classifier as both decision writers. Rendering
+  // never guesses from a keyword in the title, offer or free-form notes.
+  function writingKind(mission) {
+    var labels = {
+      blog: "블로그",
+      purchase: "구매평",
+      mixed: "블로그 · 구매평",
+      unknown: "작성 유형 미확인",
+      conflict: "작성 유형 상충"
+    };
+    return Object.prototype.hasOwnProperty.call(labels, mission) ? labels[mission] : labels.unknown;
+  }
+
+  function groupMission(rows) {
+    var mission = "";
+    var seenUnknown = false;
+    var i;
+    for (i = 0; i < (rows || []).length; i += 1) {
+      var value = rows[i].reviewMission;
+      if (value === "conflict") return "conflict";
+      if (value !== "blog" && value !== "purchase" && value !== "mixed") {
+        seenUnknown = true;
+        continue;
+      }
+      if (mission && value !== mission) return "conflict";
+      mission = value;
+    }
+    return seenUnknown || !mission ? "unknown" : mission;
+  }
+
+  function purchaseMission(mission) {
+    return mission === "purchase" || mission === "mixed";
+  }
+
+  function missionAllowsCharacter(mission, character, gender) {
+    if (gender !== "남" && gender !== "여") return false;
+    if (purchaseMission(mission)) return character === "강도윤" && gender === "남";
+    return mission === "blog";
   }
 
   function guideChips(value) {
@@ -145,10 +176,6 @@
     if (!character || key.length <= suffix.length || key.slice(-suffix.length) !== suffix) return key;
     var prefix = key.slice(0, -suffix.length);
     return prefix || key;
-  }
-
-  function buyRequired(kind) {
-    return textOf(kind).indexOf("구매평") !== -1;
   }
 
   function pairBuckets(rows) {
@@ -672,7 +699,9 @@
     pickGuide: pickGuide,
     writingKind: writingKind,
     groupId: groupId,
-    buyRequired: buyRequired,
+    groupMission: groupMission,
+    purchaseMission: purchaseMission,
+    missionAllowsCharacter: missionAllowsCharacter,
     pairKeys: pairKeys,
     pairSameKeys: pairSameKeys,
     claimPair: claimPair,

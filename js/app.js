@@ -785,7 +785,8 @@
     group.guide = facts.pickGuide(conditions);
     group.memos = memos;
     group.blob = titles.concat(offers, guides).join("\n");
-    group.kind = facts.writingKind(titles.concat(offers, conditions, types).join("\n"));
+    group.mission = facts.groupMission(members);
+    group.kind = facts.writingKind(group.mission);
     if (!deadline && sawEnded) {
       deadlineRaw = "종료";
       dday = "";
@@ -869,7 +870,11 @@
   function groupHasSavedDecision(group) {
     var i;
     for (i = 0; i < group.members.length; i += 1) {
-      var saved = group.members[i]["결정"];
+      var member = group.members[i];
+      // A historical decision by an ineligible account must not count as
+      // consent or rejection for the actual Doyun-only candidate.
+      if (facts.purchaseMission(group.mission) && !actionableMissionRow(group, member)) continue;
+      var saved = member["결정"];
       if (saved === "수락" || saved === "거절") return true;
     }
     return false;
@@ -883,6 +888,7 @@
     var i;
     for (i = 0; i < group.members.length; i += 1) {
       var row = group.members[i];
+      if (facts.purchaseMission(group.mission) && !actionableMissionRow(group, row)) continue;
       if (useHeld && heldOnTab(row.key, "미결정")) heldHere = true;
       if (!memberContext(row, gender, platform, type, query)) continue;
       matched = true;
@@ -892,6 +898,7 @@
     if (groupHasSavedDecision(group)) return false;
     for (i = 0; i < group.members.length; i += 1) {
       var open = group.members[i];
+      if (facts.purchaseMission(group.mission) && !actionableMissionRow(group, open)) continue;
       if (!memberContext(open, gender, platform, type, query)) continue;
       if (passDecision(open, "미결정")) return true;
     }
@@ -1171,8 +1178,7 @@
     var memos = kind === "memo" && raw ? [raw] : [];
     var offer = fieldsRow["제공내용"] || "";
     var title = fieldsRow["제목"] || row["제목"] || "";
-    var typeName = fieldsRow["유형"] || row["유형"] || "";
-    var written = kindNode(facts.writingKind([title, offer, raw, typeName, row["메모"] || ""].join("\n")));
+    var written = kindNode(facts.writingKind(fieldsRow.reviewMission));
     if (written) parent.appendChild(written);
     addGuideView(parent, {
       offer: offer,
@@ -1183,9 +1189,10 @@
   }
 
   function kindNode(label) {
-    if (!label || label === "구분 없음") return null;
+    if (!label) return null;
     var tone = "both";
-    if (label.indexOf("블로그") === -1) tone = "buy";
+    if (label === "작성 유형 미확인" || label === "작성 유형 상충") tone = "unknown";
+    else if (label.indexOf("블로그") === -1) tone = "buy";
     else if (label.indexOf("구매평") === -1) tone = "blog";
     var line = el("p", "kind");
     line.appendChild(el("strong", "", "작성"));
@@ -1193,7 +1200,11 @@
     return line;
   }
 
-  function genderBuckets(group) {
+  function actionableMissionRow(group, row) {
+    return facts.missionAllowsCharacter(group.mission, row["캐릭터"], genderOf(row["캐릭터"]));
+  }
+
+  function genderBuckets(group, eligibleOnly) {
     var buckets = { "남": [], "여": [] };
     var unknown = [];
     group.members.forEach(function (row) {
@@ -1202,7 +1213,7 @@
         unknown.push(row);
         return;
       }
-      buckets[gender].push(row);
+      if (!eligibleOnly || actionableMissionRow(group, row)) buckets[gender].push(row);
     });
     var list = [];
     ["남", "여"].forEach(function (gender) {
@@ -1217,7 +1228,7 @@
     var seen = {};
     if (!group) return rows;
     group.members.forEach(function (row) {
-      if (row["중복"] || genderOf(row["캐릭터"]) !== gender || seen[row.key]) return;
+      if (row["중복"] || !actionableMissionRow(group, row) || genderOf(row["캐릭터"]) !== gender || seen[row.key]) return;
       seen[row.key] = true;
       rows.push(row);
     });
@@ -1301,7 +1312,8 @@
     var cancel = kind === "accept" ? choices.accepted.length > 0 && choices.empty.length === 0 : choices.rejected.length > 0 && choices.empty.length === 0 && choices.accepted.length === 0;
     var action = kind === "accept" ? (cancel ? "수락 취소" : "수락") : (cancel ? "거절 취소" : "거절");
     var tone = gender === "남" ? " is-male" : " is-female";
-    var label = kind === "accept" ? gender + " " + action : action;
+    var side = facts.purchaseMission(group.mission) ? "강도윤" : gender;
+    var label = kind === "accept" ? side + " " + action : action;
     var button = el("button", "btn " + (kind === "accept" ? "accept" : "reject") + tone + (cancel ? " is-on" : kind === "accept" ? " btn-primary" : ""), label);
     button.type = "button";
     button.setAttribute("data-gender", gender);
@@ -1355,7 +1367,7 @@
     var row = el("div", "summary-row");
     row.appendChild(el("p", "summary", summaryText(group)));
     var picks = el("div", "picks");
-    genderBuckets(group).list.forEach(function (bucket) {
+    genderBuckets(group, true).list.forEach(function (bucket) {
       picks.appendChild(genderMark(bucket));
     });
     var link = sourceLink(group.link);
@@ -1381,13 +1393,12 @@
   }
 
   function pairKeyList(group) {
-    if (!group || typeof facts.buyRequired !== "function" || typeof facts.pairKeys !== "function") return [];
+    if (!group || group.mission !== "blog" || typeof facts.pairKeys !== "function") return [];
     var rows = pairRows(group);
-    var buy = facts.buyRequired(group.kind);
-    var open = facts.pairKeys(rows, buy);
+    var open = facts.pairKeys(rows, false);
     if (open.length) return open;
     if (typeof facts.pairSameKeys !== "function") return [];
-    var same = facts.pairSameKeys(rows, buy);
+    var same = facts.pairSameKeys(rows, false);
     if (same.length < 2) return [];
     var i;
     for (i = 0; i < same.length; i += 1) {
@@ -1448,13 +1459,41 @@
     return pair;
   }
 
+  function legacyDecisionCancel(group, row) {
+    var decision = row["결정"];
+    if (actionableMissionRow(group, row) || row["중복"] || !row.key || (decision !== "수락" && decision !== "거절")) return null;
+    var label = row["캐릭터"] + " 기존 " + decision + " 취소";
+    var button = el("button", "btn reject", label);
+    button.type = "button";
+    button.setAttribute("data-choice", "legacy-cancel");
+    if (cardSaving(group)) button.disabled = true;
+    button.addEventListener("click", function () {
+      if (button.disabled || cardSaving(group)) return;
+      if (!window.confirm(label + "만 초기화할까요?")) return;
+      lockCard(group.id);
+      sendDecision(row.key, "", function () { settleCard(row.key); });
+    });
+    return button;
+  }
+
   function decisionDock(group) {
     var dock = el("div", "decision-dock");
     var both = pairControl(group);
     if (both) dock.appendChild(both);
-    var grouped = genderBuckets(group);
+    var grouped = genderBuckets(group, true);
     grouped.list.forEach(function (bucket) {
       dock.appendChild(genderControl(group, bucket.gender));
+    });
+    if (facts.purchaseMission(group.mission) && !grouped.list.length) {
+      dock.appendChild(el("p", "note", "구매평 필수 · 강도윤 후보 등록 필요"));
+    } else if (group.mission !== "blog" && !facts.purchaseMission(group.mission)) {
+      dock.appendChild(el("p", "note", "공식 작성 유형 확인 전 수락 보류"));
+    }
+    // Old, ineligible decisions remain visible and can only be deliberately
+    // cancelled by their exact key; they never become new eligibility.
+    group.members.forEach(function (row) {
+      var button = legacyDecisionCancel(group, row);
+      if (button) dock.appendChild(button);
     });
     var seenUnknown = {};
     grouped.unknown.forEach(function (row) {

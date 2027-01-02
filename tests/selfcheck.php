@@ -239,7 +239,8 @@ try {
 }
 check("bad header", $badHeader);
 
-function pair_line($key, $character, $decision, $title = "제목", $type = "방문형", $offer = "", $condition = "") {
+function pair_line($key, $character, $decision, $title = "제목", $type = "방문형", $offer = "", $condition = null) {
+    if ($condition === null) $condition = $type === "구매평" ? "① 구매평 1건 필수" : "① 블로그 1건 필수";
     return array($key, "레뷰", $character, $title, $type, "2026-12-20", "", $offer, $condition, "", "https://example.com/c", "2026-12-01", $decision);
 }
 
@@ -285,7 +286,7 @@ $pairBuy = pair_plan(pair_values(array(
 )), array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
 check("pair buy refused", !$pairBuy["ok"] && strpos($pairBuy["error"], "구매평") !== false);
 $pairBothKind = pair_plan(pair_values(array(
-    pair_line("레뷰_10_강도윤", "강도윤", "", "블로그 구매평 필수"),
+    pair_line("레뷰_10_강도윤", "강도윤", "", "블로그 구매평 필수", "방문형", "", "① 블로그 1건 및 구매평 1건 필수"),
     pair_line("레뷰_10_나누리", "나누리", "", "블로그"),
 )), array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
 check("pair blog buy refused", !$pairBothKind["ok"]);
@@ -294,6 +295,87 @@ $pairBlog = pair_plan(pair_values(array(
     pair_line("레뷰_10_나누리", "나누리", "", "블로그 후기"),
 )), array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
 check("pair blog allowed", $pairBlog["ok"]);
+// Official mission classification and API target guard regressions.
+$missionCases = array(
+    array("confirmed blog, no required buy", "① 블로그 1건 배송형(구매평 필수 표시 없음). ② 구매 조건 별도 확인. ④ 사진 10장·글 1000자. ⑨ 공식 확인", "배송형", "blog"),
+    array("blog with required store review", "① 네이버 블로그 1건 및 스마트스토어 구매평 1건 모두 필수, 구매평 대상 강도윤만. ② 배송, ④ 구매평 등록", "배송형", "mixed"),
+    array("reviewwave mandatory mixed", "① 네이버 블로그 및 스토어 포토 구매평 필수, 구매평 강도윤만.", "배송형", "mixed"),
+    array("purchase only", "① 스마트스토어 구매평 1건 필수", "배송형", "purchase"),
+    array("optional buy", "① 블로그 1건, 구매평 선택사항", "배송형", "blog"),
+    array("optional buy in parentheses", "① 블로그 1건, 구매평(선택)", "배송형", "blog"),
+    array("prefix optional", "① 블로그 1건, 선택: 구매평", "배송형", "blog"),
+    array("buy no obligation alone", "① 구매평 필수 표시 없음.", "배송형", "unknown"),
+    array("blog buy obligation unknown", "① 네이버 블로그 1건, 구매평 여부 미확인", "배송형", "unknown"),
+    array("unknown actual mission", "① 유형 미확인 ② 배송형 ⑨ 공식 확인 필요", "배송형", "unknown"),
+    array("buy mention in payment only", "① 블로그 1건 ② 구매평 등록 시 환급?", "배송형", "blog"),
+    array("negation and conflicting mandatory", "① 블로그 1건, 구매평 필수 표시 없음 ④ 구매평 작성 필수", "배송형", "conflict"),
+    array("optional and mandatory conflict", "① 블로그 1건, 구매평 선택 ④ 구매평 필수", "배송형", "conflict"),
+    array("legacy explicit blog type", "배송형, 블로그", "배송형", "blog"),
+    array("legacy explicit purchase type", "구매평, 페이백", "구매평", "purchase"),
+    array("purchase type contradicts verified blog", "① 블로그 1건, 구매평 필수 표시 없음", "구매평", "conflict"),
+    array("purchase mode is not evidence", "", "구매형", "unknown"),
+    array("title or offer alone must not guess", "", "배송형", "unknown")
+);
+foreach ($missionCases as $case) {
+    $row = array("신청조건"=>$case[1], "유형"=>$case[2], "제목"=>"구매평 블로그", "제공내용"=>"구매평");
+    check("mission " . $case[0], review_classify_mission($row) === $case[3]);
+}
+$ordinaryNote = "① 네이버 블로그 1건 배송형(구매평 필수 표시 없음).";
+$buyNote = "① 네이버 블로그 1건 및 스마트스토어 구매평 필수, 구매평 강도윤만.";
+$ordinaryPair = pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "", "구매평 언급 제목", "배송형", "", $ordinaryNote),
+    pair_line("레뷰_10_나누리", "나누리", "", "일반 블로그", "배송형", "", $ordinaryNote),
+));
+$ordinaryPlan = pair_plan($ordinaryPair, array("레뷰_10_강도윤", "레뷰_10_나누리"), "수락");
+check("negated purchase confirmed blog both targets", $ordinaryPlan["ok"] && count($ordinaryPlan["targets"]) === 2);
+$ordinaryStore = array(2=>"", 3=>"");
+$ordinarySaved = false;
+if ($ordinaryPlan["ok"]) {
+    $ordinarySaved = review_pair_commit($ordinaryPlan["targets"], "수락", function($targets, $value) use (&$ordinaryStore) {
+        foreach ($targets as $target) $ordinaryStore[$target["row"]] = $value;
+    }, function($targets) use (&$ordinaryStore) {
+        $out = array();
+        foreach ($targets as $target) $out[] = $ordinaryStore[$target["row"]];
+        return $out;
+    });
+}
+check("negated purchase confirmed blog both actually saved in fixture", $ordinarySaved && $ordinaryStore === array(2=>"수락",3=>"수락"));
+function single_plan($values, $key, $decision) {
+    try { return review_single_target($values, $key, $decision); }
+    catch (ReviewUserException $error) { return $error->status === 409 ? 0 : -1; }
+}
+check("ordinary female single allowed", single_plan($ordinaryPair, "레뷰_10_나누리", "수락") === 3);
+$purchaseRows = pair_values(array(
+    pair_line("레뷰_10_강도윤", "강도윤", "", "테스트", "배송형", "", $buyNote),
+    pair_line("레뷰_10_나누리", "나누리", "수락", "테스트", "배송형", "", $buyNote),
+    pair_line("레뷰_10_지니박", "지니박", "", "테스트", "배송형", "", $buyNote),
+    pair_line("레뷰_10_박진영", "박진영", "", "테스트", "배송형", "", $buyNote),
+    pair_line("레뷰_10_공통", "공통", "", "테스트", "배송형", "", $buyNote),
+));
+check("mandatory purchase Doyun only single", single_plan($purchaseRows, "레뷰_10_강도윤", "수락") === 2);
+foreach (array("나누리", "지니박", "박진영", "공통") as $name) {
+    check("mandatory purchase blocks " . $name, single_plan($purchaseRows, "레뷰_10_" . $name, "수락") === 0);
+}
+check("legacy incorrect acceptance exact-key undo", single_plan($purchaseRows, "레뷰_10_나누리", "") === 3 && $purchaseRows[2][12] === "수락");
+check("no inferred decision or legacy rewrite", single_plan($purchaseRows, "레뷰_10_지니박", "") === 0);
+check("mandatory purchase pair rejected", !pair_plan($purchaseRows, array("레뷰_10_강도윤","레뷰_10_나누리"),"수락")["ok"]);
+$conflictingRows = $ordinaryPair;
+$conflictingRows[2][8] = $buyNote;
+check("cross-account contradictory requirement holds both single", single_plan($conflictingRows, "레뷰_10_강도윤", "수락") === 0 && single_plan($conflictingRows, "레뷰_10_나누리", "수락") === 0);
+check("cross-account contradictory requirement holds pair", !pair_plan($conflictingRows, array("레뷰_10_강도윤","레뷰_10_나누리"),"수락")["ok"]);
+$unknownRows = $ordinaryPair;
+$unknownRows[2][8] = "가이드 없음(사이트 미기재)";
+check("one missing mission holds group", single_plan($unknownRows, "레뷰_10_강도윤", "수락") === 0);
+check("unknown pair blocked", !pair_plan($unknownRows,array("레뷰_10_강도윤","레뷰_10_나누리"),"수락")["ok"]);
+$duplicate = $ordinaryPair;
+$duplicate[] = $duplicate[1];
+check("single duplicate still refused", single_plan($duplicate, "레뷰_10_강도윤", "수락") === 0);
+$presented = review_annotate_campaign_missions(array(
+    array("key"=>"p_1_강도윤","캐릭터"=>"강도윤","유형"=>"배송형","신청조건"=>$ordinaryNote),
+    array("key"=>"p_1_나누리","캐릭터"=>"나누리","유형"=>"배송형","신청조건"=>$ordinaryNote),
+    array("key"=>"p_2_강도윤","캐릭터"=>"강도윤","유형"=>"배송형","신청조건"=>$buyNote)
+));
+check("read payload uses same group classifier", $presented[0]["reviewMission"] === "blog" && $presented[1]["reviewMission"] === "blog" && $presented[2]["reviewMission"] === "mixed");
 $pairAgain = pair_values(array(
     pair_line("레뷰_10_강도윤", "강도윤", ""),
     pair_line("레뷰_10_나누리", "나누리", ""),

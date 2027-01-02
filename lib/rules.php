@@ -61,8 +61,154 @@ function review_group_id($key, $character) {
     return $prefix === "" ? $key : $prefix;
 }
 
-function review_text_requires_buy($text) {
-    return preg_match('/구매평|구매형|스토어리뷰|스토어\s*리뷰/u', (string) $text) === 1;
+// Classify recorded required review missions, not incidental words in titles,
+// offers, memos or unrelated conditions. A numbered official collection uses
+// ① (review type) and ④ (writing mission); the other fields are not evidence.
+function review_mission_flags($text) {
+    $flags = array("blog" => false, "buy" => false, "notBuy" => false, "unclear" => false);
+    $text = trim((string) $text);
+    if ($text === "") return $flags;
+    $token = '(?:구매\s*평|구매\s*리뷰|구매\s*후기|스토어\s*(?:포토\s*)?리뷰)';
+    $negative = '(?:필수\s*(?:(?:표시|기재|조건|요구|미션)\s*)?(?:표시\s*)?(?:없(?:음|다|습니다)?|아님|미표시|미기재|미요구)|불필요|비필수|필요\s*없|작성\s*불필요|미션\s*없|제외|선택(?:사항|적)?|옵션|자율|작성하지\s*않|안\s*해도|해도\s*됨|요구\s*없|없(?:음|다|습니다))';
+    $unknown = '(?:미확인|미공개|확인\s*(?:필요|불가|예정)|알\s*수\s*없|여부\s*미기재)';
+    $parts = preg_split('/[\n\r,;；。.!?·]+/u', $text);
+    foreach ($parts as $part) {
+        $part = trim($part);
+        if ($part === "") continue;
+        if (preg_match('/블로그\s*(?:만|\d+\s*(?:건|개|회)|리뷰|후기|글|작성|발행|포스팅|미션|필수|체험단|배송형)(?!\s*(?:선택|불필요|미확인|제외))/u', $part)
+            || preg_match('/^(?:네이버\s*)?블로그$/u', $part)
+            || preg_match('/블로그\s*(?:[+＋&]|및|와|및\s*스토어|·)\s*.*' . $token . '/u', $part)) {
+            $flags["blog"] = true;
+        }
+        if (!preg_match_all('/' . $token . '/u', $part, $matched, PREG_OFFSET_CAPTURE)) continue;
+        foreach ($matched[0] as $i => $hit) {
+            $before = substr($part, 0, $hit[1]);
+            $afterStart = $hit[1] + strlen($hit[0]);
+            $afterEnd = isset($matched[0][$i+1]) ? $matched[0][$i+1][1] : strlen($part);
+            $after = substr($part, $afterStart, $afterEnd - $afterStart);
+            // Candidate/account annotation is not an additional mission.
+            if (preg_match('/^\s*(?:대상\s*)?강도윤\s*만/u', $after)) continue;
+            if (preg_match('/^[\s(（]*(?:은|는|이|가|도|를|을)?[\s(（]*(?:\d+\s*(?:건|개|회)\s*)?(?:작성[\s(（]*)?' . $negative . '/u', $after)
+                || preg_match('/(?:선택(?:사항|적)?|옵션|자율|비필수|불필요)[\s:：]*$/u', $before)) {
+                $flags["notBuy"] = true;
+            } elseif (preg_match('/^.{0,20}' . $unknown . '/u', $after)) {
+                $flags["unclear"] = true;
+            } elseif (preg_match('/^\s*(?:(?:도|을|를|이|가|은|는)\s*)?(?:\d+\s*(?:건|개|회)\s*)?(?:(?:모두|반드시)\s*)?(?:필수|의무|작성|등록|제출|만|\d+\s*(?:건|개|회))/u', $after)
+                || preg_match('/^\s*\d+\s*(?:건|개|회)(?:\s|$)/u', $after)
+                || preg_match('/(?:필수|반드시|의무)[\s:：]*$/u', $before)
+                || preg_match('/^' . $token . '\s*$/u', $part)
+                || (preg_match('/블로그\s*(?:[+＋&]|및|와|·)\s*.*$/u', $before) && trim($after) === "")) {
+                $flags["buy"] = true;
+            } else {
+                // A bare mention within prose cannot prove either obligation or
+                // exemption. In particular “표시 없음” alone is not blog proof.
+                $flags["unclear"] = true;
+            }
+        }
+    }
+    return $flags;
+}
+
+function review_classify_mission($row) {
+    $condition = isset($row["신청조건"]) ? trim((string) $row["신청조건"]) : "";
+    $type = isset($row["유형"]) ? trim((string) $row["유형"]) : "";
+    $flags = array("blog" => false, "buy" => false, "notBuy" => false, "unclear" => false);
+    $source = $condition;
+    if (preg_match('/①/u', $condition)) {
+        $source = "";
+        foreach (array("①", "④") as $marker) {
+            if (preg_match('/' . $marker . '\s*([^①②③④⑤⑥⑦⑧⑨]*)/u', $condition, $section)) {
+                $source .= "\n" . $section[1];
+            }
+        }
+    }
+    $flags = review_mission_flags($source);
+    // Old explicitly typed purchase or blog rows have no numbered mission.
+    // A generic delivery, visit or payback type never proves a review type.
+    if (preg_match('/^(?:구매평|스토어\s*리뷰)$/u', $type)) $flags["buy"] = true;
+    if (preg_match('/^(?:블로그|블로그\s*리뷰)$/u', $type)) $flags["blog"] = true;
+    if (preg_match('/^블로그\s*(?:[+＋&·]|및|와)\s*구매평$/u', $type)) {
+        $flags["blog"] = true;
+        $flags["buy"] = true;
+    }
+    if ($flags["buy"] && $flags["notBuy"]) return "conflict";
+    if ($flags["unclear"]) return "unknown";
+    if ($flags["buy"]) return $flags["blog"] ? "mixed" : "purchase";
+    if ($flags["blog"]) return "blog";
+    return "unknown";
+}
+
+function review_group_mission($rows) {
+    $kinds = array();
+    foreach ($rows as $row) $kinds[review_classify_mission($row)] = true;
+    if (isset($kinds["conflict"])) return "conflict";
+    $unknown = isset($kinds["unknown"]);
+    unset($kinds["unknown"]);
+    if (count($kinds) > 1) return "conflict";
+    if ($unknown || count($kinds) !== 1) return "unknown";
+    return key($kinds);
+}
+
+function review_mission_allows_character($mission, $character) {
+    if ($mission === "purchase" || $mission === "mixed") return $character === "강도윤";
+    if ($mission !== "blog") return false;
+    $genders = review_character_gender();
+    return isset($genders[$character]);
+}
+
+// Same fresh-group classifier is used by both API writers and the read payload.
+function review_annotate_campaign_missions($rows) {
+    $groups = array();
+    foreach ($rows as $row) {
+        $id = review_group_id($row["key"], $row["캐릭터"]);
+        $groups[$id][] = $row;
+    }
+    $missions = array();
+    foreach ($groups as $id => $group) $missions[$id] = review_group_mission($group);
+    foreach ($rows as $i => $row) {
+        $rows[$i]["reviewMission"] = $missions[review_group_id($row["key"], $row["캐릭터"])];
+    }
+    return $rows;
+}
+
+function review_single_target($values, $key, $decision) {
+    if (!review_valid_decision($decision)) throw new ReviewUserException("결정 값이 올바르지 않습니다.", 400);
+    if (!is_array($values) || count($values) === 0 || !review_headers_match($values[0], review_campaign_headers())) {
+        throw new ReviewUserException("시트 헤더가 명세와 다릅니다.", 500);
+    }
+    $headers = array_flip(review_campaign_headers());
+    $matches = array();
+    $records = array();
+    for ($i = 1; $i < count($values); $i++) {
+        $raw = $values[$i];
+        $id = review_pair_cell($raw, $headers["key"]);
+        if ($id === "") continue;
+        $record = array();
+        foreach (array("key", "캐릭터", "유형", "신청조건", "결정") as $name) {
+            $record[$name] = review_pair_cell($raw, $headers[$name]);
+        }
+        $records[$i + 1] = $record;
+        if ($id === $key) $matches[] = $i + 1;
+    }
+    if (count($matches) === 0) throw new ReviewUserException("해당 key의 캠페인을 찾을 수 없습니다.", 404);
+    if (count($matches) > 1) throw new ReviewUserException("같은 key가 여러 행에 있어 쓰지 않았습니다.", 409);
+    $target = $records[$matches[0]];
+    $id = review_group_id($target["key"], $target["캐릭터"]);
+    $group = array();
+    foreach ($records as $row) {
+        if (review_group_id($row["key"], $row["캐릭터"]) === $id) $group[] = $row;
+    }
+    $mission = review_group_mission($group);
+    if (!review_mission_allows_character($mission, $target["캐릭터"])) {
+        // Never create an ineligible decision; a deliberate cancel of an
+        // existing incorrect decision is safe and does not change other rows.
+        if ($decision === "" && ($target["결정"] === "수락" || $target["결정"] === "거절")) return $matches[0];
+        if ($mission === "purchase" || $mission === "mixed") {
+            throw new ReviewUserException("구매평 필수 공고는 강도윤만 결정할 수 있습니다.", 409);
+        }
+        throw new ReviewUserException("작성 유형 또는 신청 자격을 확인할 수 없어 결정을 보류합니다.", 409);
+    }
+    return $matches[0];
 }
 
 function review_pair_key_list($keys) {
@@ -130,14 +276,11 @@ function review_pair_targets($values, $keys, $decision) {
         if ($id !== $groupId) throw new ReviewUserException("같은 공고의 행만 함께 저장할 수 있습니다.", 409);
     }
     $genders = review_character_gender();
-    $blob = array();
+    $groupRows = array();
     $actionable = array();
     foreach ($records as $rowNumber => $item) {
         if (review_group_id($item["key"], $item["캐릭터"]) !== $groupId) continue;
-        $blob[] = $item["제목"];
-        $blob[] = $item["제공내용"];
-        $blob[] = $item["신청조건"];
-        $blob[] = $item["유형"];
+        $groupRows[] = $item;
         $gender = isset($genders[$item["캐릭터"]]) ? $genders[$item["캐릭터"]] : "";
         if ($gender !== "남" && $gender !== "여") continue;
         if (count($byKey[$item["key"]]) !== 1) continue;
@@ -148,8 +291,12 @@ function review_pair_targets($values, $keys, $decision) {
             "decision" => $item["결정"],
         );
     }
-    if (review_text_requires_buy(implode("\n", $blob))) {
-        throw new ReviewUserException("구매평 공고는 양쪽을 함께 저장하지 않습니다.", 409);
+    $mission = review_group_mission($groupRows);
+    if ($mission !== "blog") {
+        $message = ($mission === "purchase" || $mission === "mixed")
+            ? "구매평 공고는 양쪽을 함께 저장하지 않습니다."
+            : "작성 유형을 확인할 수 없어 양쪽 결정을 보류합니다.";
+        throw new ReviewUserException($message, 409);
     }
     $haveMale = false;
     $haveFemale = false;
