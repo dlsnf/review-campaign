@@ -68,7 +68,7 @@ function review_mission_flags($text) {
     $flags = array("blog" => false, "buy" => false, "notBuy" => false, "unclear" => false);
     $text = trim((string) $text);
     if ($text === "") return $flags;
-    $token = '(?:구매\s*평|구매\s*리뷰|구매\s*후기|스토어\s*(?:포토\s*)?리뷰)';
+    $token = '(?:(?:(?:네이버\s*)?(?:스마트\s*스토어|스토어)\s*(?:포토\s*)?)?(?:구매\s*평|구매\s*리뷰|구매\s*후기)|(?:네이버\s*)?(?:스마트\s*스토어|스토어)\s*(?:포토\s*)?리뷰)';
     $negative = '(?:필수\s*(?:(?:표시|기재|조건|요구|미션)\s*)?(?:표시\s*)?(?:없(?:음|다|습니다)?|아님|미표시|미기재|미요구)|불필요|비필수|필요\s*없|작성\s*불필요|미션\s*없|제외|선택(?:사항|적)?|옵션|자율|작성하지\s*않|안\s*해도|해도\s*됨|요구\s*없|없(?:음|다|습니다))';
     $unknown = '(?:미확인|미공개|확인\s*(?:필요|불가|예정)|알\s*수\s*없|여부\s*미기재)';
     $parts = preg_split('/[\n\r,;；。.!?·]+/u', $text);
@@ -109,20 +109,56 @@ function review_mission_flags($text) {
     return $flags;
 }
 
+// ① is the collector's explicit official review-medium/type field. The
+// campaign medium can be recorded as a short type label rather than a count:
+// "네이버 블로그 제공형", "네이버 블로그 배송 회수형", "레뷰 네이버 블로그".
+// Recognize that leading label only in ①, never a title/offer keyword or an
+// explicit negation, optional mission, or unconfirmed type.
+function review_primary_blog_medium($primary) {
+    $primary = trim((string) $primary);
+    if (!preg_match('/^(?:(?:레뷰|리뷰노트|리뷰플레이스|스타일씨|리뷰웨이브|리얼리뷰|택배의여왕|디너의여왕|링블|파블로|티블|포블로그|체험인|미블|서울오빠)\s+)?(?:(?:네이버|티스토리)\s*)?블로그(?=$|[\s,.;:·()（）])\s*/u', $primary, $matched)) return "";
+    $tail = trim(substr($primary, strlen($matched[0])));
+    // Limit to the label's first clause: unrelated account qualification
+    // (e.g. address restrictions not disclosed) is not an unknown medium.
+    $head = preg_split('/[,.;·。；\n\r]/u', $tail, 2);
+    $head = trim($head[0]);
+    $head = preg_replace('/^[은는이가]\s*/u', '', $head);
+    if (preg_match('/^(?:필수\s*(?:표시|기재|조건|요구)?\s*)?(?:없음|아님|미표시|미기재|불필요|비필수|선택(?:사항|적)?|옵션|자율|제외|금지|필요\s*없)/u', $head)) return "notBlog";
+    if (preg_match('/^(?:(?:작성|리뷰|미션|필수|제공형|배송\s*(?:회수형|제품|형)?|방문형)\s*)*(?:여부\s*)?(?:미확인|미공개|확인\s*(?:불가|필요|예정)|알\s*수\s*없)/u', $head)) return "unknown";
+    return "blog";
+}
+
 function review_classify_mission($row) {
     $condition = isset($row["신청조건"]) ? trim((string) $row["신청조건"]) : "";
     $type = isset($row["유형"]) ? trim((string) $row["유형"]) : "";
     $flags = array("blog" => false, "buy" => false, "notBuy" => false, "unclear" => false);
     $source = $condition;
+    $primaryMedium = "";
+    $primaryText = "";
+    $writingText = "";
     if (preg_match('/①/u', $condition)) {
         $source = "";
         foreach (array("①", "④") as $marker) {
             if (preg_match('/' . $marker . '\s*([^①②③④⑤⑥⑦⑧⑨]*)/u', $condition, $section)) {
                 $source .= "\n" . $section[1];
+                if ($marker === "①") {
+                    $primaryText = $section[1];
+                    $primaryMedium = review_primary_blog_medium($primaryText);
+                } else $writingText = $section[1];
             }
         }
     }
     $flags = review_mission_flags($source);
+    if ($primaryMedium === "blog") $flags["blog"] = true;
+    elseif ($primaryMedium === "unknown") $flags["unclear"] = true;
+    elseif ($primaryMedium === "notBlog") {
+        // A contradictory blog requirement elsewhere calls for review, while
+        // a clear purchase-only mission can remain purchase-only.
+        $parts = preg_split('/[,.;·。；\n\r]/u', $primaryText, 2);
+        $otherBlog = review_mission_flags((isset($parts[1]) ? $parts[1] : "") . "\n" . $writingText);
+        if ($otherBlog["blog"]) return "conflict";
+        $flags["blog"] = false;
+    }
     // Old explicitly typed purchase or blog rows have no numbered mission.
     // A generic delivery, visit or payback type never proves a review type.
     if (preg_match('/^(?:구매평|스토어\s*리뷰)$/u', $type)) $flags["buy"] = true;
